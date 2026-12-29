@@ -87,6 +87,12 @@ func Java_io_github_onlyports_placebo_Core_check(env *C.JNIEnv, _ C.jobject, s C
 	return answer(env, map[string]any{"took": took.Milliseconds()}, err)
 }
 
+//export Java_io_github_onlyports_placebo_Core_list
+func Java_io_github_onlyports_placebo_Core_list(env *C.JNIEnv, _ C.jobject, id, s C.jstring, phone C.jint) C.jbyteArray {
+	list, err := engine.List(context.Background(), core.Server{ID: text(env, id), Text: text(env, s)}, int(phone))
+	return answer(env, map[string]any{"list": list}, err)
+}
+
 //export Java_io_github_onlyports_placebo_Core_set
 func Java_io_github_onlyports_placebo_Core_set(env *C.JNIEnv, _ C.jobject, s C.jstring) C.jbyteArray {
 	var settings core.Settings

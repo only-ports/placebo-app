@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/ecdsa"
@@ -17,6 +18,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -77,6 +79,27 @@ func talk(c net.Conn) {
 	if w, ok := c.(interface{ CloseWrite() error }); ok {
 		_ = w.CloseWrite()
 	}
+}
+
+var told atomic.Pointer[string]
+
+// tell plays the gate of Hopium.
+func tell(c net.Conn, key []byte) {
+	defer c.Close()
+	r, err := http.ReadRequest(bufio.NewReader(c))
+	if err != nil {
+		return
+	}
+	text, status := "", 200
+	switch now := told.Load(); {
+	case r.Host != "192.0.0.8" || r.Header.Get("Authorization") != "Bearer "+proof(key):
+		status = 403
+	case now == nil:
+		status = 404
+	default:
+		text = strings.ReplaceAll(*now, "PHONE", r.URL.Query().Get("phone"))
+	}
+	fmt.Fprintf(c, "HTTP/1.1 %d x\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s", status, len(text), text)
 }
 
 func listen(t testing.TB) net.Listener {
@@ -141,7 +164,12 @@ func placeboServer(t testing.TB) string {
 	_, key := certificate(t, "example.org")
 	access := placebo.Access{Name: "phone", Key: placebo.NewKey()}
 	s := must[*placebo.Server](t)(placebo.NewServer(placebo.ServerConfig{TLS: &tls.Config{GetCertificate: placebo.SelfSigned(key, "example.org")},
-		Access: []placebo.Access{access}, Dial: func(ctx context.Context, _, network, _ string) (net.Conn, error) {
+		Access: []placebo.Access{access}, Dial: func(ctx context.Context, _, network, address string) (net.Conn, error) {
+			if address == "192.0.0.8:80" {
+				near, far := net.Pipe()
+				go tell(far, access.Key[:])
+				return near, nil
+			}
 			return (&net.Dialer{}).DialContext(ctx, network, map[string]string{"tcp": sites, "udp": datagrams}[network])
 		}}))
 	ln := listen(t)

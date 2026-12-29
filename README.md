@@ -10,7 +10,10 @@ blocked it goes on to the next by itself:
 
 A server comes as a link, a QR code or a file. [Hopium](https://github.com/only-ports/hopium) makes all of them.
 
-This is an early version. It takes no subscriptions yet: after new keys or a new address you need a new link.
+With a server of Hopium one link is enough: the app gets all other entries of the access through it and learns by itself when
+a port changes or a server is added. After new keys you still need the new link.
+
+This is an early version.
 
 ## What it does
 
@@ -65,6 +68,7 @@ This draws every page without a phone, in both themes and with large letters. Lo
 | `core/engine.go` | which server to use and when to leave it |
 | `core/tunnel.go` | the traffic of the phone: TCP, UDP and what goes directly |
 | `core/placebo.go`, `vless.go`, `amneziawg.go` | reading links and files, connecting |
+| `core/list.go` | asking a server for everything the access includes, [the format](https://github.com/only-ports/hopium/blob/main/docs/list.md) |
 | `core/android` | the bridge to the app |
 | `android/app` | the app: the VPN service, the pages, the texts |
 

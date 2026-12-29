@@ -39,6 +39,7 @@ type amneziaConfig struct {
 	device         string // settings in the language of the device, without the endpoint
 	addresses, dns []netip.Addr
 	mtu            int
+	shared         []byte // the key that both sides know, a file may have none
 }
 
 const usualTunnelMTU = 1280 // fits every network
@@ -92,6 +93,7 @@ func parseAmneziaWG(text string) (config, error) {
 			err = putKey(&public, name, value)
 		case "[Peer]preshared_key":
 			err = putKey(&peer, name, value)
+			c.shared, _ = base64.StdEncoding.DecodeString(value)
 		case "[Peer]endpoint":
 			var host, port string
 			if host, port, err = net.SplitHostPort(value); err == nil && (host == "" || port == "") {
@@ -156,6 +158,8 @@ func addresses(list string) (out []netip.Addr, last error) {
 func (c amneziaConfig) found() Found {
 	return Found{Protocol: AmneziaWG, Address: c.endpoint, Text: c.text}
 }
+
+func (c amneziaConfig) secret() []byte { return c.shared }
 
 func (c amneziaConfig) open() (way, error) {
 	host, port, _ := net.SplitHostPort(c.endpoint)

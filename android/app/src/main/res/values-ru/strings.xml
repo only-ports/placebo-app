@@ -48,6 +48,10 @@
     <string name="delete">Удалить</string>
     <string name="delete_title">Удалить %1$s?</string>
     <string name="delete_about">Чтобы добавить его снова, понадобится ссылка или файл</string>
+    <string name="updates">Обновляется само</string>
+    <string name="updates_about">Последний раз %1$s</string>
+    <string name="until">Доступ до</string>
+    <string name="delete_listed">При обновлении он не вернётся. Чтобы добавить его снова, понадобится ссылка или файл</string>
     <string name="blocked">Если сервер заблокировали</string>
     <string name="goes_on">Переходить на другой</string>
     <string name="goes_on_about">Сначала выбранный сервер, потом остальные из списка</string>

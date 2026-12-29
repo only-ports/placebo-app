@@ -126,6 +126,8 @@ func (c vlessConfig) found() Found {
 	return Found{Title: c.title, Protocol: VLESS, Address: c.address, Text: c.text}
 }
 
+func (c vlessConfig) secret() []byte { return nil }
+
 func (c vlessConfig) open() (way, error) {
 	// VLESS can not tell the other side that one direction has ended, so Xray breaks the connection a second later. An
 	// application may still be waiting for the answer.

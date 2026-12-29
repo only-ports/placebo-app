@@ -46,6 +46,8 @@ type splicer interface {
 type config interface {
 	found() Found
 	open() (way, error)
+	// secret is the key that proves to the server who we are, or nil when a list can not be asked for, see list.go.
+	secret() []byte
 }
 
 // parse reads one server.

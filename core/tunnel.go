@@ -227,6 +227,10 @@ func endpoint(id stack.TransportEndpointID) netip.AddrPort {
 
 func (t *tunnel) tcp(ctx context.Context, r *tcp.ForwarderRequest) {
 	to := endpoint(r.ID())
+	if to.Addr() == listServer { // only the app itself asks for lists
+		r.Complete(true)
+		return
+	}
 	if to.Addr() == dnsServer {
 		if to.Port() != 53 { // DNS inside of TLS would hide the names
 			r.Complete(true)

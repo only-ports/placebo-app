@@ -21,4 +21,6 @@ func (c placeboConfig) found() Found {
 	return Found{Title: c.link.Title, Protocol: Placebo, Address: c.link.Addresses[0], Text: c.text}
 }
 
+func (c placeboConfig) secret() []byte { return c.link.Key[:] }
+
 func (c placeboConfig) open() (way, error) { return placebo.NewClient(placebo.ClientFrom(c.link)) }

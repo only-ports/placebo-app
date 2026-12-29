@@ -49,6 +49,10 @@
     <string name="delete">Delete</string>
     <string name="delete_title">Delete %1$s?</string>
     <string name="delete_about">To add it again you need the link or the file</string>
+    <string name="updates">Updates by itself</string>
+    <string name="updates_about">Last time %1$s</string>
+    <string name="until">Access until</string>
+    <string name="delete_listed">It does not come back with the next update. To add it again you need the link or the file</string>
     <string name="blocked">When a server is blocked</string>
     <string name="goes_on">Go on to another one</string>
     <string name="goes_on_about">The chosen server is tried first, then the others from the list</string>

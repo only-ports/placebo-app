@@ -12,6 +12,7 @@ object Core {
     private external fun read(text: String): ByteArray
     private external fun cleanSite(text: String): ByteArray
     private external fun check(text: String): ByteArray
+    private external fun list(id: String, text: String, phone: Int): ByteArray
     private external fun set(settings: String): ByteArray
     private external fun network(): ByteArray
     private external fun status(seen: Int, wait: Int): ByteArray
@@ -44,6 +45,16 @@ object Core {
 
     /** How many milliseconds a tiny page takes through a server. Slow. */
     fun time(text: String): Long = open(check(text)).getLong("took")
+
+    /** Asks a server for everything the access includes, or throws a Refusal. Slow. */
+    fun list(server: Server, phone: Int): Listed = open(list(server.id, server.text, phone)).getJSONObject("list").let { l ->
+        Listed(
+            l.getString("id"), l.getString("title"), l.getString("until"), l.getInt("phone"), l.getString("this"),
+            l.getJSONArray("servers").objects().map {
+                Listed.Entry(it.getString("id"), Found(it.getString("title"), it.getString("protocol"), it.getString("address"), it.getString("text")))
+            },
+        )
+    }
 
     fun apply(kept: Kept) {
         val servers = JSONArray(kept.servers.map { JSONObject().put("id", it.id).put("text", it.text) })

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net"
 	"os"
@@ -174,6 +175,42 @@ func TestDirectSites(t *testing.T) {
 	}
 }
 
+func TestList(t *testing.T) {
+	link := placeboServer(t)
+	s := Server{"a", link}
+	e := quick(t, Settings{Servers: []Server{s}, Chosen: "a"})
+	if _, err := e.List(t.Context(), s, 0); CodeOf(err) != "no-list" {
+		t.Error("a server without a list:", err)
+	}
+	if _, err := e.List(t.Context(), Server{"b", vlessServer(t, false)}, 0); CodeOf(err) != "no-list" {
+		t.Error("VLESS can not ask:", err)
+	}
+	text := must[[]byte](t)(json.Marshal(object{"id": "anna@1", "title": "Anna", "phone": 2, "this": "one", "servers": []object{
+		{"id": "one", "title": "Home", "text": link}, {"id": "two", "title": "Phone PHONE", "text": amneziaServer(t)}, {"id": "three", "title": "Later", "text": "pigeon://coop"}}}))
+	told.Store(new(string(text)))
+	defer told.Store(nil)
+	see := func(how string) {
+		t.Helper()
+		l, err := e.List(t.Context(), s, 2)
+		if err != nil || l.ID != "anna@1" || len(l.Servers) != 2 || l.Servers[0].Text != link || l.Servers[1].Protocol != AmneziaWG || l.Servers[1].Title != "Phone 2" {
+			t.Errorf("%s: %+v %v", how, l, err)
+		}
+	}
+	see("on its own")
+	p := newPhone(t, e)
+	e.waitFor(t, "connected", on("a"))
+	see("through the open connection")
+	// Other applications on the phone must not get to it.
+	if c, err := p.dial("tcp", "192.0.0.8:80"); err == nil {
+		c.Close()
+		t.Error("an application has reached the lists")
+	}
+	told.Store(new("{\"id\": \"x\", \"servers\": []}"))
+	if _, err := e.List(t.Context(), s, 0); CodeOf(err) != "no-list" {
+		t.Error("an empty list would take everything away:", err)
+	}
+}
+
 func TestWrongKey(t *testing.T) {
 	l := must[placebo.Link](t)(placebo.ParseLink(placeboServer(t)))
 	l.Key = placebo.NewKey()
@@ -235,6 +272,11 @@ func TestRealServers(t *testing.T) {
 				t.Fatal(n, err)
 			}
 			t.Logf("the first byte after %d ms, then %.0f Mbit/s", opened.Milliseconds(), float64(n)*8/took.Seconds()/1e6)
+			if l, err := NewEngine(nil).List(t.Context(), Server{"a", f.Text}, 0); err == nil {
+				t.Logf("the list of %s has %d servers", l.Title, len(l.Servers))
+			} else {
+				t.Log("no list:", err)
+			}
 		})
 	}
 }

@@ -529,6 +529,30 @@ func (e *Engine) isAlive(ctx context.Context, l *live) bool {
 	return false
 }
 
+// List asks a server for everything the access includes. When the server is in use, the open connection is taken: a
+// second one with the same key of AmneziaWG would push the first one out. The phone is a number from an older list or 0.
+func (e *Engine) List(ctx context.Context, s Server, phone int) (*List, error) {
+	c, err := parse(s.Text)
+	if err != nil {
+		return nil, err
+	}
+	if c.secret() == nil {
+		return nil, problem("no-list")
+	}
+	e.mu.Lock()
+	now := e.now
+	e.mu.Unlock()
+	if now != nil && now.Server == s {
+		return askList(ctx, now.way, c.secret(), phone)
+	}
+	w, err := c.open()
+	if err != nil {
+		return nil, err
+	}
+	defer w.Close()
+	return askList(ctx, w, c.secret(), phone)
+}
+
 // Check tries a server that is not in use. It returns how long a tiny page took.
 func Check(ctx context.Context, text string) (time.Duration, error) {
 	c, err := parse(text)

@@ -1,0 +1,56 @@
+package io.github.onlyports.placebo
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ListsTest {
+    private fun entry(id: String, text: String, title: String = id) = Listed.Entry(id, Found(title, "placebo", text, text))
+    private fun list(vararg entries: Listed.Entry, asked: String = "one") = Listed("anna", "Anna", "", 2, asked, entries.toList())
+    private fun Kept.shown() = servers.joinToString { "${it.title}=${it.text}" }
+    private var ids = 0
+    private fun Kept.take(l: Listed, carrier: String = "a") = with(l, carrier, 5) { "new${++ids}" }
+
+    private val mine = Server("z", "Other", "vless", "x", "other")
+    private val first = Kept(listOf(Server("a", "Link", "placebo", "x", "old"), mine), chosen = "a")
+
+    @Test
+    fun aLinkBecomesAList() {
+        val k = first.take(list(entry("one", "old", "Home"), entry("two", "b")))
+        assertEquals("Home=old, Other=other, two=b", k.shown())
+        assertEquals("a", k.chosen)
+        assertEquals(Known("", 2, 5), k.lists["anna"])
+        assertEquals("the same list changes nothing", k, k.take(list(entry("one", "old", "Home"), entry("two", "b"))))
+    }
+
+    @Test
+    fun theAskedServerIsKnownEvenWithAnotherText() = assertEquals("one=new, Other=other", first.take(list(entry("one", "new"))).shown())
+
+    @Test
+    fun changesComeAndOwnNamesStay() {
+        var k = first.take(list(entry("one", "old"), entry("two", "b")))
+        k = k.copy(servers = k.servers.map { if (it.entry == "one") it.copy(title = "Mine", isNamed = true) else it })
+        k = k.take(list(entry("one", "port 2"), entry("three", "c"), asked = "three"))
+        assertEquals("Mine=port 2, Other=other, three=c", k.shown())
+    }
+
+    @Test
+    fun aChosenServerThatIsGoneIsReplacedFromTheSameList() {
+        var k = first.take(list(entry("one", "old"), entry("two", "b")))
+        k = k.take(list(entry("two", "b"), asked = "two"))
+        assertEquals("Other=other, two=b", k.shown())
+        assertEquals("two", k.servers.find { it.id == k.chosen }?.entry)
+    }
+
+    @Test
+    fun aDeletedServerStaysAwayUntilItIsAddedByHand() {
+        val both = list(entry("one", "old"), entry("two", "b"))
+        var k = first.take(both)
+        k = k.without(k.servers.last().id).take(both)
+        assertEquals("one=old, Other=other", k.shown())
+        k = k.copy(servers = k.servers + Server("n", "Again", "placebo", "x", "b"))
+        k = k.take(both)
+        assertEquals("one=old, Other=other, two=b", k.shown())
+        assertTrue(k.without("a").without("n").lists.isEmpty())
+    }
+}

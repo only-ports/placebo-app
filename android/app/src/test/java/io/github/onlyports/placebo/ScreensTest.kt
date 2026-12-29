@@ -55,7 +55,7 @@ class ScreensTest(private val name: String, private val page: @Composable () -> 
             Server("b", "Warsaw VLESS XHTTP", "vless", "203.0.113.10:443", ""),
             Server("c", "A server with a name that is much longer than usual", "amneziawg", "[2001:db8:85a3::8a2e:370:7334]:51820", ""),
         )
-        private val kept = Kept(servers, "a", sites = listOf("example.com", "org"), apps = setOf("com.example.bank"))
+        private val kept = Kept(servers, "a", sites = listOf("example.com", "org"), apps = setOf("com.example.bank"), lists = mapOf("x" to Known("2027-03-01", 1, 1_800_000_000_000)))
         private fun home(status: Status, trouble: Int? = null): @Composable () -> Unit = { HomePage(kept, status, trouble, {}, { _, _ -> true }) {} }
 
         private val pages: Map<String, @Composable () -> Unit> = mapOf(
@@ -68,7 +68,8 @@ class ScreensTest(private val name: String, private val page: @Composable () -> 
             "waiting" to home(Status(phase = Phase.Waiting, server = "a", problem = Problem("access-unknown"))),
             "no-network" to home(Status(phase = Phase.NoNetwork)),
             "add" to { AddPage(Problem("link-damaged"), { _, _ -> true }, {}) {} },
-            "server" to { ServerPage(servers[0]) {} },
+            "server" to { ServerPage(kept, servers[0]) {} },
+            "listed" to { ServerPage(kept, servers[1].copy(list = "x")) {} },
             "delete" to { Ask("Delete Warsaw Placebo?", "To add it again you need the link or the file", "Delete", {}, {}) },
             "settings" to { SettingsPage(kept, {}) {} },
             "sites" to { SitesPage(kept) {} },

@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
                     Place.Sites -> SitesPage(kept, back)
                     Place.Journal -> JournalPage(back)
                     Place.Licenses -> LicensesPage(back)
-                    is Place.OneServer -> ServerPage(kept.servers.find { it.id == place.id }, back)
+                    is Place.OneServer -> ServerPage(kept, kept.servers.find { it.id == place.id }, back)
                 }
             }
         }
@@ -106,7 +106,7 @@ class MainActivity : ComponentActivity() {
     /** Keeps the servers from a text and goes back to the list. Returns false when there is none in it. */
     private fun add(text: String, title: String = ""): Boolean {
         try {
-            Store.add(Core.find(text), title.ifBlank { getString(R.string.new_server) })
+            Lists.refresh(Store.add(Core.find(text), title.ifBlank { getString(R.string.new_server) }))
         } catch (e: Core.Refusal) {
             problem = e.problem
             return false
