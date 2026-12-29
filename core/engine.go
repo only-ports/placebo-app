@@ -60,10 +60,11 @@ type times struct {
 	again   time.Duration // before everything is tried once more, longer after every failure
 	longest time.Duration
 	avoid   time.Duration // a server that has stopped working is tried last
+	quiet   time.Duration // without traffic, to go back to the chosen server
 }
 
 var usualTimes = times{check: 12 * time.Second, hurry: 5 * time.Second, silence: 6 * time.Second, calm: 20 * time.Second,
-	again: 3 * time.Second, longest: time.Minute, avoid: 10 * time.Minute}
+	again: 3 * time.Second, longest: time.Minute, avoid: 10 * time.Minute, quiet: 5 * time.Second}
 
 // checkPages answer with nothing. They are what phones and browsers ask to see whether there is internet.
 var checkPages = []string{"cp.cloudflare.com:80", "www.gstatic.com:80"}
@@ -111,6 +112,11 @@ func (e *Engine) Set(s Settings) error {
 	e.mu.Lock()
 	if s.Chosen != e.settings.Chosen {
 		clear(e.failed) // whoever chooses a server wants to see it tried
+	}
+	for _, server := range s.Servers {
+		if !slices.Contains(e.settings.Servers, server) {
+			delete(e.failed, server.ID) // it has got another address or key
+		}
 	}
 	e.settings = s
 	e.mu.Unlock()
@@ -238,8 +244,9 @@ func (e *Engine) look() (s Settings, isOnline bool) {
 func (e *Engine) run(ctx context.Context) {
 	defer e.use(nil)
 	pause := e.times.again
+	var next *live // the chosen server that has come back
 	for ctx.Err() == nil {
-		if _, isOnline := e.look(); !isOnline {
+		if _, isOnline := e.look(); !isOnline && next == nil {
 			e.note("no-network")
 			e.change(func(s *Status) { *s = Status{Phase: NoNetwork} })
 			for isOnline = false; !isOnline && ctx.Err() == nil; _, isOnline = e.look() {
@@ -248,7 +255,10 @@ func (e *Engine) run(ctx context.Context) {
 			pause = e.times.again
 			continue
 		}
-		l, err := e.search(ctx)
+		l, err := next, error(nil)
+		if next = nil; l == nil {
+			l, err = e.search(ctx)
+		}
 		if ctx.Err() != nil {
 			if l != nil {
 				l.way.Close()
@@ -270,7 +280,7 @@ func (e *Engine) run(ctx context.Context) {
 		e.change(func(s *Status) {
 			*s = Status{Phase: Connected, Server: l.ID, Since: time.Now().Unix(), Took: l.took.Milliseconds()}
 		})
-		e.watch(ctx, l)
+		next = e.watch(ctx, l)
 		e.use(nil)
 	}
 }
@@ -466,14 +476,16 @@ func ask(ctx context.Context, w way, page string) error {
 	return answer.Body.Close()
 }
 
-// watch returns when it is time to look for a server again.
-func (e *Engine) watch(ctx context.Context, l *live) {
+// watch returns when it is time to look for a server again, or with the one to go on with.
+func (e *Engine) watch(ctx context.Context, l *live) *live {
 	calm := time.Now()
+	before, _ := e.look()
 	for {
 		if e.sleep(ctx, time.Second/2) {
 			s, isOnline := e.look()
-			if !isOnline || !slices.Contains(s.Servers, l.Server) || s.Chosen != l.ID && e.mayReturn(s) {
-				return
+			isWanted := s.Chosen == l.ID || s.GoesOn && s.Chosen == before.Chosen // a spare stays until somebody chooses
+			if !isOnline || !isWanted || !slices.Contains(s.Servers, l.Server) {
+				return nil
 			}
 			e.mu.Lock()
 			hasMoved := e.hasMoved
@@ -481,15 +493,21 @@ func (e *Engine) watch(ctx context.Context, l *live) {
 			e.mu.Unlock()
 			if hasMoved {
 				e.note("moved")
+				if s.Chosen != l.ID { // another network may let it through, and everything is cut anyway
+					return nil
+				}
 				l.way.Moved()
 				if !e.isAlive(ctx, l) {
-					return
+					return nil
 				}
 				calm = time.Now()
 			}
 		}
 		if ctx.Err() != nil {
-			return
+			return nil
+		}
+		if chosen := e.chosenAgain(ctx, l); chosen != nil {
+			return chosen
 		}
 		out, in := time.Unix(0, e.tunnel.lastOut.Load()), time.Unix(0, e.tunnel.lastIn.Load())
 		isSilent := out.Sub(in) > 0 && time.Since(in) > e.times.silence && time.Since(out) < e.times.silence
@@ -501,17 +519,28 @@ func (e *Engine) watch(ctx context.Context, l *live) {
 				e.avoid(l.ID)
 				e.note("silent", "server", l.ID)
 			}
-			return
+			return nil
 		}
 		calm = time.Now()
 	}
 }
 
-// mayReturn tells that the chosen server is not the one in use for a reason that is still there.
-func (e *Engine) mayReturn(s Settings) bool {
+// chosenAgain returns the chosen server when a spare is in use and is not needed any more. Going back breaks what is open,
+// so it waits for a moment without traffic.
+func (e *Engine) chosenAgain(ctx context.Context, spare *live) *live {
 	e.mu.Lock()
-	defer e.mu.Unlock()
-	return !s.GoesOn || time.Since(e.failed[s.Chosen]) >= e.times.avoid
+	s, failed := e.settings, e.failed[e.settings.Chosen]
+	e.mu.Unlock()
+	i := slices.IndexFunc(s.Servers, func(x Server) bool { return x.ID == s.Chosen })
+	if i < 0 || s.Chosen == spare.ID || time.Since(failed) < e.times.avoid || time.Since(time.Unix(0, e.tunnel.lastIn.Load())) < e.times.quiet {
+		return nil
+	}
+	l, err := e.try(ctx, s.Servers[i])
+	if err != nil {
+		e.avoid(s.Chosen)
+		return nil
+	}
+	return l
 }
 
 // isAlive checks a server twice: one lost page proves nothing.

@@ -19,7 +19,10 @@ import (
 func quick(t testing.TB, s Settings) *Engine {
 	t.Helper()
 	e := NewEngine(nil)
-	e.times = times{check: 4 * time.Second, hurry: time.Second, silence: time.Second, calm: time.Second, again: 200 * time.Millisecond, longest: time.Second, avoid: time.Minute}
+	e.times = times{check: 4 * time.Second, hurry: time.Second, silence: time.Second, calm: time.Second, again: 200 * time.Millisecond, longest: time.Second, avoid: time.Minute, quiet: time.Second}
+	if isRace { // everything is many times slower, a slow server must not look like a blocked one
+		e.times.check, e.times.hurry = 15*time.Second, 6*time.Second
+	}
 	if err := e.Set(s); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +31,7 @@ func quick(t testing.TB, s Settings) *Engine {
 
 func (e *Engine) waitFor(t testing.TB, what string, is func(Status) bool) Status {
 	t.Helper()
-	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		if s := e.Status(); is(s) {
 			return s
 		}
@@ -134,6 +137,44 @@ func TestGoesOnWhenBlocked(t *testing.T) {
 	g.isBlocked.Store(false)
 	e.Network(true)
 	e.waitFor(t, "back in another network", on("a"))
+}
+
+// The chosen server is used again when it has a new address, and when it simply works again.
+func TestGoesBack(t *testing.T) {
+	link := placeboServer(t)
+	first, g := blockable(t, link)
+	g.isBlocked.Store(true)
+	spare := Server{"b", placeboServer(t)}
+	e := quick(t, Settings{Servers: []Server{{"a", first}, spare}, Chosen: "a", GoesOn: true})
+	newPhone(t, e)
+	e.waitFor(t, "a spare", on("b"))
+	time.Sleep(time.Second)
+	if s := e.Status(); !on("b")(s) {
+		t.Fatalf("back too early: %+v", s)
+	}
+	start := time.Now()
+	if err := e.Set(Settings{Servers: []Server{{"a", link}, spare}, Chosen: "a", GoesOn: true}); err != nil {
+		t.Fatal(err)
+	}
+	e.waitFor(t, "the new address", on("a"))
+	if took := time.Since(start); took > 5*time.Second && !isRace {
+		t.Error("it took", took)
+	}
+
+	other := quick(t, Settings{Servers: []Server{{"a", first}, spare}, Chosen: "a", GoesOn: true})
+	other.times.avoid = 2 * time.Second
+	p := newPhone(t, other)
+	other.waitFor(t, "a spare", on("b"))
+	g.isBlocked.Store(false)
+	for end := time.Now().Add(4 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+		if err := p.echo("site.example.com", 443, 1000); err != nil {
+			t.Fatal("a download was cut to go back:", err)
+		}
+		if s := other.Status(); !on("b")(s) {
+			t.Fatalf("back in the middle of the work: %+v", s)
+		}
+	}
+	other.waitFor(t, "back when it is quiet", on("a"))
 }
 
 func TestStaysWithoutGoingOn(t *testing.T) {
