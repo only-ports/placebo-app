@@ -1,0 +1,240 @@
+package core
+
+import (
+	"context"
+	"io"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/net/dns/dnsmessage"
+
+	"github.com/only-ports/placebo"
+)
+
+func quick(t testing.TB, s Settings) *Engine {
+	t.Helper()
+	e := NewEngine(nil)
+	e.times = times{check: 4 * time.Second, hurry: time.Second, silence: time.Second, calm: time.Second, again: 200 * time.Millisecond, longest: time.Second, avoid: time.Minute}
+	if err := e.Set(s); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func (e *Engine) waitFor(t testing.TB, what string, is func(Status) bool) Status {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if s := e.Status(); is(s) {
+			return s
+		}
+	}
+	t.Fatalf("%s: %+v %+v", what, e.Status(), e.Journal())
+	return Status{}
+}
+
+func on(id string) func(Status) bool {
+	return func(s Status) bool { return s.Phase == Connected && s.Server == id }
+}
+
+// isRace is true under the race detector. It stops the program in the code of Xray, which reads the insides of TLS,
+// and two network stacks of gVisor in one program only wait for each other there.
+var isRace bool
+
+// Every protocol carries what applications do.
+func TestProtocols(t *testing.T) {
+	for name, server := range map[string]func(testing.TB) string{
+		"placebo": placeboServer, "vless": func(t testing.TB) string { return vlessServer(t, false) },
+		"xhttp": func(t testing.TB) string { return vlessServer(t, true) }, "amneziawg": amneziaServer,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			if isRace && name != "placebo" {
+				t.Skip("not under the race detector")
+			}
+			e := quick(t, Settings{Servers: []Server{{"a", server(t)}}, Chosen: "a"})
+			p := newPhone(t, e)
+			if err := p.echo("early.example.com", 443, 1000); err != nil { // before there is a connection
+				t.Error("the first connection:", err)
+			}
+			e.waitFor(t, "connected", on("a"))
+			for port, size := range map[int]int{80: 1 << 20, 443: 2 << 20, 7000: 5} {
+				if err := p.echo("site.example.com", port, size); err != nil {
+					t.Errorf("port %d: %v", port, err)
+				}
+			}
+			if err := p.slow("site.example.com"); err != nil {
+				t.Error("an answer after the end of the question:", err)
+			}
+			c, err := p.open("udp", "call.example.com", 7000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			for _, size := range []int{1, 1100} {
+				b := make([]byte, 2000)
+				must[int](t)(c.Write(make([]byte, size)))
+				if n, err := c.Read(b); n != size || err != nil {
+					t.Fatalf("a datagram of %d bytes: %d %v", size, n, err)
+				}
+			}
+			if s := e.Status(); s.In < 3<<20 || s.Out < 3<<20 || len(s.Sites) != 3 || s.Sites[0] != (Site{Name: "call.example.com"}) {
+				t.Errorf("%+v", s)
+			}
+			e.Network(true) // the same servers, another network
+			if err := p.echo("site.example.com", 443, 1<<20); err != nil {
+				t.Error("after a move:", err)
+			}
+		})
+	}
+}
+
+func TestDNS(t *testing.T) {
+	p := newPhone(t, quick(t, Settings{}))
+	first := p.find("a.example.com", dnsmessage.TypeA).Answers[0].Body.(*dnsmessage.AResource).A
+	if again := p.find("A.example.com", dnsmessage.TypeA).Answers[0].Body.(*dnsmessage.AResource).A; again != first {
+		t.Error("a name has two addresses")
+	}
+	for name, kind := range map[string]dnsmessage.Type{"b.example.com": dnsmessage.TypeAAAA, "c.example.com": typeHTTPS, "printer.local": dnsmessage.TypeA, "use-application-dns.net": dnsmessage.TypeA} {
+		if m := p.find(name, kind); len(m.Answers) != 0 {
+			t.Error(name, m.Answers)
+		}
+	}
+}
+
+// A blocked server lets connections open and swallows what goes through them.
+func TestGoesOnWhenBlocked(t *testing.T) {
+	first, g := blockable(t, placeboServer(t))
+	e := quick(t, Settings{Servers: []Server{{"b", placeboServer(t)}, {"a", first}}, Chosen: "a", GoesOn: true})
+	p := newPhone(t, e)
+	e.waitFor(t, "the chosen one", on("a"))
+	g.isBlocked.Store(true)
+	go func() {
+		for p.ctx.Err() == nil { // somebody uses the phone
+			_ = p.echo("site.example.com", 443, 100)
+			time.Sleep(100 * time.Millisecond)
+		}
+	}()
+	e.waitFor(t, "the next one", on("b"))
+	if err := p.echo("site.example.com", 443, 1<<20); err != nil {
+		t.Error(err)
+	}
+	// Another change of the settings must not bring back the blocked one, another network does.
+	if err := e.Set(Settings{Servers: e.settings.Servers, Chosen: "a", GoesOn: true, Direct: []string{"example.net"}}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(700 * time.Millisecond)
+	if s := e.Status(); !on("b")(s) {
+		t.Errorf("%+v", s)
+	}
+	g.isBlocked.Store(false)
+	e.Network(true)
+	e.waitFor(t, "back in another network", on("a"))
+}
+
+func TestStaysWithoutGoingOn(t *testing.T) {
+	first, g := blockable(t, placeboServer(t))
+	g.isBlocked.Store(true)
+	list := []Server{{"a", first}, {"b", placeboServer(t)}}
+	e := quick(t, Settings{Servers: list, Chosen: "a"})
+	newPhone(t, e)
+	e.waitFor(t, "waiting", func(s Status) bool { return s.Phase == Waiting && s.Problem != nil && s.Problem.Code == "no-answer" })
+	if err := e.Set(Settings{Servers: list, Chosen: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	e.waitFor(t, "another choice", on("b"))
+	e.Network(false)
+	e.waitFor(t, "no network", func(s Status) bool { return s.Phase == NoNetwork })
+	e.Network(true)
+	e.waitFor(t, "the network again", on("b"))
+}
+
+func TestDirectSites(t *testing.T) {
+	e := quick(t, Settings{Direct: []string{"https://near.example/page", "*.zone"}})
+	sites, _ := internet(t)
+	asked := make(chan string, 10)
+	e.tunnel.near = func(ctx context.Context, network, address string) (net.Conn, error) {
+		asked <- address
+		return (&net.Dialer{}).DialContext(ctx, network, sites)
+	}
+	p := newPhone(t, e) // without any server
+	for _, name := range []string{"near.example", "www.near.example", "any.zone"} {
+		if err := p.echo(name, 443, 100000); err != nil {
+			t.Error(name, err)
+		}
+		if got := <-asked; got != name+":443" {
+			t.Error(got)
+		}
+	}
+	if s := e.Status().Sites[0]; !s.Direct || s.Name != "any.zone" {
+		t.Error(s)
+	}
+}
+
+func TestWrongKey(t *testing.T) {
+	l := must[placebo.Link](t)(placebo.ParseLink(placeboServer(t)))
+	l.Key = placebo.NewKey()
+	if _, err := Check(t.Context(), l.String()); CodeOf(AsProblem(err)) != "access-unknown" {
+		t.Error(err)
+	}
+	if took, err := Check(t.Context(), placeboServer(t)); err != nil || took <= 0 {
+		t.Error(took, err)
+	}
+}
+
+func TestRead(t *testing.T) {
+	file := amneziaServer(t)
+	const link = "vless://8a9f7a4e-2d5c-4b11-9a55-0d7c1f0c2f11@203.0.113.10:443?security=reality&type=xhttp&sni=www.example.com&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=ab#My%20server"
+	for text, want := range map[string]string{
+		"": "link-unknown", "hello": "link-unknown", "https://example.com/": "link-unknown", "placebo://wrong@203.0.113.10": "link-damaged",
+		"vless://wrong@203.0.113.10:443": "link-damaged", strings.Replace(link, ":443", "", 1): "link-damaged",
+		strings.Replace(link, "xhttp", "carrier-pigeon", 1): "link-unsupported", strings.Replace(link, "pbk=", "pbk=!", 1): "link-damaged",
+		strings.Replace(file, "MTU = 1280", "MTU = many", 1): "file-damaged", strings.Replace(file, "Jc", "Jq", 1): "file-unsupported",
+		strings.Replace(file, "Endpoint", "# Endpoint", 1): "file-incomplete", file + "[Peer]\nPublicKey = x\n": "file-peers",
+	} {
+		if _, err := Read(text); CodeOf(err) != want || strings.Contains(err.Error(), "8a9f7a4e") {
+			t.Errorf("%.60q: %v, not %s", text, err, want)
+		}
+	}
+	list, err := Read("Your access:\n" + link + "\n" + link + "\n" + placeboServer(t) + "\n")
+	if err != nil || len(list) != 2 || list[0].Title != "My server" || list[0].Address != "203.0.113.10:443" || list[0].Protocol != VLESS || list[1].Protocol != Placebo {
+		t.Error(list, err)
+	}
+	if list, err := Read(file); err != nil || len(list) != 1 || list[0].Protocol != AmneziaWG {
+		t.Error(list, err)
+	}
+}
+
+// PLACEBO_SERVERS is a file with links or a file of AmneziaWG: a check with real servers.
+func TestRealServers(t *testing.T) {
+	path := os.Getenv("PLACEBO_SERVERS")
+	if path == "" {
+		t.Skip("no servers")
+	}
+	list := must[[]Found](t)(Read(string(must[[]byte](t)(os.ReadFile(path)))))
+	for _, f := range list {
+		t.Run(f.Protocol+" "+f.Title, func(t *testing.T) {
+			p := newPhone(t, quick(t, Settings{Servers: []Server{{"a", f.Text}}, Chosen: "a"}))
+			start := time.Now()
+			c, err := p.open("tcp", "speed.cloudflare.com", 80)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			const size = 20 << 20
+			must[int](t)(io.WriteString(c, "GET /__down?bytes="+strconv.Itoa(size)+" HTTP/1.1\r\nHost: speed.cloudflare.com\r\nConnection: close\r\n\r\n"))
+			first := make([]byte, 1)
+			must[int](t)(c.Read(first))
+			opened := time.Since(start)
+			n, err := io.Copy(io.Discard, c)
+			took := time.Since(start) - opened
+			if n < size || err != nil {
+				t.Fatal(n, err)
+			}
+			t.Logf("the first byte after %d ms, then %.0f Mbit/s", opened.Milliseconds(), float64(n)*8/took.Seconds()/1e6)
+		})
+	}
+}

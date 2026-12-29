@@ -1,0 +1,7 @@
+<resources>
+    <color name="launcher_back">#0B1018</color>
+    <color name="page">#FFFFFF</color>
+    <style name="Placebo" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+    </style>
+</resources>
