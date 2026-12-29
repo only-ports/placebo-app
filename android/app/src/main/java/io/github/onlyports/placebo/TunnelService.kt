@@ -140,7 +140,7 @@ class TunnelService : VpnService() {
                 show(now)
             }
             seen = now.version
-            if (now.phase == Phase.Connected) Lists.connected(now.server)
+            if (now.phase == Phase.Connected) Lists.connected(now)
         }
     }
 

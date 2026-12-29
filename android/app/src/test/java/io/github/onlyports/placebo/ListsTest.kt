@@ -53,4 +53,17 @@ class ListsTest {
         assertEquals("one=old, Other=other, two=b", k.shown())
         assertTrue(k.without("a").without("n").lists.isEmpty())
     }
+
+    @Test
+    fun aListIsAskedForInTime() {
+        val minute = 60_000L
+        val s = Schedule()
+        assertTrue("at once", s.isTimeFor(0, 1))
+        s.begin(0, 1)
+        assertEquals("a silent server is asked again soon", listOf(false, true), listOf(14, 15).map { s.isTimeFor(it * minute, 1) })
+        s.answered()
+        assertEquals("and one that has answered later", listOf(false, true), listOf(359, 360).map { s.isTimeFor(it * minute, 1) })
+        assertEquals("a new connection, but not one after another", listOf(false, true), listOf(0L, 1L).map { s.isTimeFor(it * minute, 2) })
+        assertEquals("the app is opened", listOf(false, true), listOf(0L, 1L).map { s.isTimeToShow(it * minute) })
+    }
 }

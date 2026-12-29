@@ -66,22 +66,56 @@ fun Kept.wantAgain(s: Server): Kept {
     return copy(lists = lists + (s.list to known.copy(unwanted = known.unwanted - s.entry)))
 }
 
+/** Decides when it is time to ask for the lists. Times are in milliseconds since any moment. */
+class Schedule {
+    private var asked = Long.MIN_VALUE
+    private var connection = 0L
+    private var isAnswered = false
+
+    /** @param now the time, @param since when the connection was made: another one may know something new */
+    fun isTimeFor(now: Long, since: Long): Boolean {
+        val passed = if (asked == Long.MIN_VALUE) Long.MAX_VALUE else now - asked
+        return passed >= if (since != connection) MINUTE else if (isAnswered) 6 * 60 * MINUTE else 15 * MINUTE
+    }
+
+    /** Somebody has opened the app, maybe to see what has changed. */
+    fun isTimeToShow(now: Long) = asked == Long.MIN_VALUE || now - asked >= MINUTE
+
+    fun begin(now: Long, since: Long) {
+        asked = now
+        connection = since
+        isAnswered = false
+    }
+
+    fun answered() {
+        isAnswered = true
+    }
+
+    private companion object {
+        const val MINUTE = 60_000L
+    }
+}
+
 /** Asks the servers for their lists. */
 object Lists {
-    private const val OFTEN = 6 * 60 * 60 * 1000L
-    private const val SOON = 10 * 60 * 1000L
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "lists") }
     private val canTell = setOf("placebo", "amneziawg")
-    private var last = 0L
-    private var lastServer = ""
+    private val schedule = Schedule()
 
-    /** A server works, so the others may have something new. A spare is in use when something has changed, that is asked soon. */
-    fun connected(server: String) {
-        val now = SystemClock.elapsedRealtime()
-        val pause = if (server == lastServer) OFTEN else SOON
-        if (last != 0L && now - last < pause) return
-        last = now
-        lastServer = server
+    /** Is called again and again while a server works. */
+    @Synchronized
+    fun connected(status: Status) {
+        if (schedule.isTimeFor(SystemClock.elapsedRealtime(), status.since)) begin(status)
+    }
+
+    @Synchronized
+    fun opened() {
+        val status = TunnelService.status.value
+        if (status.phase == Phase.Connected && schedule.isTimeToShow(SystemClock.elapsedRealtime())) begin(status)
+    }
+
+    private fun begin(status: Status) {
+        schedule.begin(SystemClock.elapsedRealtime(), status.since)
         refresh(Store.kept.value.servers.map { it.id })
     }
 
@@ -96,8 +130,10 @@ object Lists {
                 val list = Core.list(server, Store.kept.value.lists[server.list]?.phone ?: 0)
                 Store.change { it.with(list, server.id, System.currentTimeMillis()) }
                 done += list.id
-            } catch (_: Core.Refusal) {
-                // it knows no lists or does not answer, another one may
+                synchronized(this) { schedule.answered() }
+            } catch (e: Core.Refusal) {
+                // An ordinary server has no lists, there is no hurry to ask it again. Another one may have them.
+                if (e.problem.code == "no-list") synchronized(this) { schedule.answered() }
             }
         }
     }
