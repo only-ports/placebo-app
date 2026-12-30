@@ -19,6 +19,10 @@ mkdir -p "$(dirname "$out")"
             [ -n "$dir" ] || { dir=$version version=; } # a neighbor folder has no version
             printf '\n\f\n%s %s\n\n' "$path" "$version"
             cat "$(find "$dir" -maxdepth 1 -type f \( -iname 'licen[sc]e*' -o -iname 'copying*' \) | sort | head -1)" || exit 1
+            find "$dir/internal" -mindepth 2 -maxdepth 2 -name LICENSE 2>/dev/null | sort | while read -r inside; do # code of others in it
+                printf '\n\f\n%s, inside of %s\n\n' "$(basename "$(dirname "$inside")")" "$path"
+                cat "$inside"
+            done
         done
     printf '\n\f\nGo\n\n'
     cat "$(go env GOROOT)/LICENSE" 2>/dev/null || cat "$(go env GOROOT)/../LICENSE"

@@ -43,8 +43,8 @@ object Core {
 
     fun site(text: String): String = open(cleanSite(text)).getString("site")
 
-    /** How many milliseconds a tiny page takes through a server. Slow. */
-    fun time(text: String): Long = open(check(text)).getLong("took")
+    /** How many milliseconds a tiny page takes through a server, and by HTTP/3 or HTTP/2 if there is a choice. Slow. */
+    fun time(text: String): Pair<Long, String> = open(check(text)).let { it.getLong("took") to it.getString("by") }
 
     /** Asks a server for everything the access includes, or throws a Refusal. Slow. */
     fun list(server: Server, phone: Int): Listed = open(list(server.id, server.text, phone)).getJSONObject("list").let { l ->

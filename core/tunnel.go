@@ -368,8 +368,8 @@ func (t *tunnel) forget(f *flow) {
 	delete(t.flows, f)
 }
 
-// udp returns false for "port unreachable". QUIC is refused this way, so that browsers take TCP at once: through a
-// server that carries everything over TCP it would only be slower.
+// udp returns false for "port unreachable". QUIC is refused this way, so that browsers take TCP at once: a
+// server carries that with one round trip less, and by most protocols QUIC inside of TCP would only be slower.
 func (t *tunnel) udp(ctx context.Context, r *udp.ForwarderRequest) bool {
 	to := endpoint(r.ID())
 	if to.Port() != 53 && (to.Port() == httpsPort || to.Addr() == dnsServer || !to.Addr().IsGlobalUnicast()) {

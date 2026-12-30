@@ -99,7 +99,8 @@
     <string name="problem_access_unknown">Сервер не знает этот доступ. Его забрали или заменили, попросите новую ссылку</string>
     <string name="problem_access_ended">Доступ закончился %1$s</string>
     <string name="problem_certificate_wrong">У сервера другой сертификат. Его переустановили, или кто-то вмешался в соединение</string>
-    <string name="problem_version_unsupported">Приложение и сервер не понимают друг друга. Обновите приложение</string>
+    <string name="problem_server_old">Сервер старее приложения. Его должен обновить владелец</string>
+    <string name="problem_app_old">Сервер новее приложения. Обновите приложение</string>
     <string name="problem_name_not_found">Адрес %1$s не найден</string>
     <string name="problem_no_server">Выберите сервер</string>
     <string name="problem_no_answer">Сервер не отвечает</string>

@@ -100,7 +100,8 @@
     <string name="problem_access_unknown">The server does not know this access. It was taken back or replaced, ask for a new link</string>
     <string name="problem_access_ended">The access ended on %1$s</string>
     <string name="problem_certificate_wrong">The server shows another certificate. It was installed anew, or somebody is in the middle</string>
-    <string name="problem_version_unsupported">The app and the server do not understand each other. Update the app</string>
+    <string name="problem_server_old">The server is older than the app. Its owner has to update it</string>
+    <string name="problem_app_old">The server is newer than the app. Update the app</string>
     <string name="problem_name_not_found">The address %1$s was not found</string>
     <string name="problem_no_server">Choose a server</string>
     <string name="problem_no_answer">The server does not answer</string>

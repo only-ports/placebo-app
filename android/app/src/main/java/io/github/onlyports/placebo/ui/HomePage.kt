@@ -55,13 +55,14 @@ import kotlinx.coroutines.withContext
 /** How a check of a server has ended, or that it is on its way. */
 sealed interface Checked {
     data object Running : Checked
-    data class Works(val took: Long) : Checked
+    data class Works(val took: Long, val by: String) : Checked
     data class Fails(val problem: Problem) : Checked
 }
 
 suspend fun check(server: Server): Checked = withContext(Dispatchers.IO) {
     try {
-        Checked.Works(Core.time(server.text))
+        val (took, by) = Core.time(server.text)
+        Checked.Works(took, by)
     } catch (e: Core.Refusal) {
         Checked.Fails(e.problem)
     }

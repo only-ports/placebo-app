@@ -11,6 +11,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/only-ports/placebo"
 )
 
 // Settings are what a person has chosen.
@@ -582,16 +584,30 @@ func (e *Engine) List(ctx context.Context, s Server, phone int) (*List, error) {
 	return askList(ctx, w, c.secret(), phone)
 }
 
-// Check tries a server that is not in use. It returns how long a tiny page took.
-func Check(ctx context.Context, text string) (time.Duration, error) {
+// Checked is what Check has found out.
+type Checked struct {
+	Took int64  `json:"took"` // milliseconds until a tiny page has come
+	By   string `json:"by"`   // HTTP/3 or HTTP/2 when the protocol has a choice
+}
+
+// Check tries a server that is not in use.
+func Check(ctx context.Context, text string) (Checked, error) {
 	c, err := parse(text)
 	if err != nil {
-		return 0, err
+		return Checked{}, err
 	}
 	w, err := c.open()
 	if err != nil {
-		return 0, err
+		return Checked{}, err
 	}
 	defer w.Close()
-	return check(ctx, w, usualTimes.check)
+	took, err := check(ctx, w, usualTimes.check)
+	if err != nil {
+		return Checked{}, err
+	}
+	out := Checked{Took: max(1, took.Milliseconds())}
+	if p, ok := w.(*placebo.Client); ok {
+		out.By = map[bool]string{true: "HTTP/3", false: "HTTP/2"}[p.Status().HTTP3]
+	}
+	return out, nil
 }

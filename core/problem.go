@@ -57,7 +57,10 @@ func AsProblem(err error) *Problem {
 		case placebo.ReasonCertificate:
 			return problem("certificate-wrong")
 		case placebo.ReasonVersion:
-			return problem("version-unsupported")
+			if e.Newest < placebo.Version {
+				return problem("server-old")
+			}
+			return problem("app-old")
 		}
 	case errors.As(err, &name):
 		return problem("name-not-found", "name", name.Name)
@@ -69,7 +72,7 @@ func AsProblem(err error) *Problem {
 // isFinal tells that trying again makes no sense until something is changed by a person.
 func (p *Problem) isFinal() bool {
 	switch p.Code {
-	case "access-unknown", "access-ended", "certificate-wrong", "version-unsupported":
+	case "access-unknown", "access-ended", "certificate-wrong", "server-old", "app-old":
 		return true
 	}
 	return false

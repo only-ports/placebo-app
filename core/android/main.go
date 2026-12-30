@@ -83,8 +83,8 @@ func Java_io_github_onlyports_placebo_Core_cleanSite(env *C.JNIEnv, _ C.jobject,
 
 //export Java_io_github_onlyports_placebo_Core_check
 func Java_io_github_onlyports_placebo_Core_check(env *C.JNIEnv, _ C.jobject, s C.jstring) C.jbyteArray {
-	took, err := core.Check(context.Background(), text(env, s))
-	return answer(env, map[string]any{"took": took.Milliseconds()}, err)
+	found, err := core.Check(context.Background(), text(env, s))
+	return answer(env, found, err)
 }
 
 //export Java_io_github_onlyports_placebo_Core_list

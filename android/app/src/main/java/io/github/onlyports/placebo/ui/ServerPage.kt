@@ -59,7 +59,7 @@ fun ServerPage(kept: Kept, server: Server?, onBack: () -> Unit) {
         }
         Column(Modifier.padding(edge, 20.dp), Arrangement.spacedBy(8.dp)) {
             when (val c = checked) {
-                is Checked.Works -> Text(stringResource(R.string.works, c.took), color = colors.good)
+                is Checked.Works -> Text(stringResource(R.string.works, c.took) + if (c.by.isEmpty()) "" else ", " + c.by, color = colors.good)
                 is Checked.Fails -> Notice(context.say(c.problem))
                 else -> {}
             }

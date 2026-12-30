@@ -258,8 +258,19 @@ func TestWrongKey(t *testing.T) {
 	if _, err := Check(t.Context(), l.String()); CodeOf(AsProblem(err)) != "access-unknown" {
 		t.Error(err)
 	}
-	if took, err := Check(t.Context(), placeboServer(t)); err != nil || took <= 0 {
-		t.Error(took, err)
+	link := placeboServer(t)
+	if found, err := Check(t.Context(), link); err != nil || found.Took <= 0 || found.By != "HTTP/3" {
+		t.Error(found, err)
+	}
+	l = must[placebo.Link](t)(placebo.ParseLink(link))
+	l.QUIC = nil
+	if found, err := Check(t.Context(), l.String()); err != nil || found.By != "HTTP/2" {
+		t.Error(found, err)
+	}
+	for newest, want := range map[int]string{placebo.Version - 1: "server-old", placebo.Version + 1: "app-old"} {
+		if p := AsProblem(&placebo.Error{Reason: placebo.ReasonVersion, Oldest: newest, Newest: newest}); p.Code != want || !p.isFinal() {
+			t.Error(newest, p)
+		}
 	}
 }
 

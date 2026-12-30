@@ -173,9 +173,11 @@ func placeboServer(t testing.TB) string {
 			return (&net.Dialer{}).DialContext(ctx, network, map[string]string{"tcp": sites, "udp": datagrams}[network])
 		}}))
 	ln := listen(t)
+	packets := must[net.PacketConn](t)(net.ListenPacket("udp", "127.0.0.1:0"))
 	go func() { _ = s.Serve(ln) }()
+	go func() { _ = s.ServeQUIC(packets) }()
 	t.Cleanup(func() { s.Close() })
-	return placebo.Link{Title: "Placebo", Addresses: []string{ln.Addr().String()}, Name: "example.org", Key: access.Key,
+	return placebo.Link{Title: "Placebo", Addresses: []string{ln.Addr().String()}, QUIC: []string{packets.LocalAddr().String()}, Name: "example.org", Key: access.Key,
 		Pin: must[placebo.Pin](t)(placebo.PinOfKey(key)), Browser: placebo.BrowserAuto}.String()
 }
 
@@ -493,5 +495,55 @@ func blockable(t testing.TB, link string) (string, *gap) {
 			go pipe(b, a)
 		}
 	}()
-	return strings.Replace(link, to, g.Addr().String(), 1), g
+	link = strings.Replace(link, to, g.Addr().String(), 1)
+	if fast := u.Query().Get("h3"); fast != "" {
+		q := u.Query()
+		q.Set("h3", g.datagrams(t, fast))
+		link = strings.Replace(link, u.RawQuery, q.Encode(), 1)
+	}
+	return link, g
+}
+
+// datagrams does the same with UDP and returns the address to come in.
+func (g *gap) datagrams(t testing.TB, to string) string {
+	in := must[net.PacketConn](t)(net.ListenPacket("udp", "127.0.0.1:0"))
+	t.Cleanup(func() { in.Close() })
+	go func() {
+		ways := map[string]net.Conn{} // to the server, one for each connection of the phone
+		defer func() {
+			for _, c := range ways {
+				c.Close()
+			}
+		}()
+		buf := make([]byte, 2000)
+		for {
+			n, from, err := in.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			out := ways[from.String()]
+			if out == nil {
+				if out, err = net.Dial("udp", to); err != nil {
+					return
+				}
+				ways[from.String()] = out
+				go func() {
+					buf := make([]byte, 2000)
+					for {
+						n, err := out.Read(buf)
+						if err != nil {
+							return
+						}
+						if !g.isBlocked.Load() {
+							_, _ = in.WriteTo(buf[:n], from)
+						}
+					}
+				}()
+			}
+			if !g.isBlocked.Load() {
+				_, _ = out.Write(buf[:n])
+			}
+		}
+	}()
+	return in.LocalAddr().String()
 }
