@@ -1,7 +1,10 @@
 package io.github.onlyports.placebo.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -10,27 +13,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -44,227 +42,192 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import io.github.onlyports.placebo.R
 
-private val shape = RoundedCornerShape(6.dp)
+val corners = RoundedCornerShape(6.dp)
 val edge = 16.dp
 
 @Composable
-fun Text(text: String, modifier: Modifier = Modifier, style: TextStyle = Type.body, color: Color = colors.text, maxLines: Int = Int.MAX_VALUE) {
-    BasicText(text, modifier, style.copy(color = color), overflow = TextOverflow.Ellipsis, maxLines = maxLines)
+fun Text(text: String, modifier: Modifier = Modifier, style: TextStyle = Type.body, color: Color = colors.text, maxLines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Start) {
+    BasicText(text, modifier, style.copy(color = color, textAlign = align), overflow = TextOverflow.Ellipsis, maxLines = maxLines)
 }
 
 @Composable
-fun Icon(drawing: Int, modifier: Modifier = Modifier, color: Color = colors.text) {
-    Image(painterResource(drawing), null, modifier.size(20.dp), colorFilter = ColorFilter.tint(color))
+fun Icon(drawing: Int, modifier: Modifier = Modifier, color: Color = colors.text, size: Dp = 20.dp) {
+    Image(painterResource(drawing), null, modifier.size(size), colorFilter = ColorFilter.tint(color))
 }
 
 /** Turns as long as something is on its way. */
 @Composable
-fun Spinner(color: Color = colors.text2) {
+fun Spinner(color: Color = colors.text2, size: Dp = 18.dp) {
     val angle by rememberInfiniteTransition().animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)))
-    Icon(R.drawable.loader, Modifier.size(18.dp).rotate(angle), color)
+    Icon(R.drawable.loader, Modifier.graphicsLayer { rotationZ = angle }, color, size)
 }
 
 @Composable
-fun Line() = Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
+fun Line(color: Color = colors.lineSoft) = Box(Modifier.fillMaxWidth().height(1.dp).background(color))
 
-/** A page under a bar with a title. */
+/** The color under a finger. */
 @Composable
-fun Page(title: String, onBack: () -> Unit, action: @Composable RowScope.() -> Unit = {}, isScrolling: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().background(colors.page).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(R.drawable.left, stringResource(R.string.back), onClick = onBack)
-            Text(title, Modifier.weight(1f).semantics { heading() }, Type.title, maxLines = 1)
-            action()
-        }
-        Line()
-        Column(Modifier.fillMaxWidth().weight(1f).let { if (isScrolling) it.verticalScroll(rememberScrollState()) else it }, content = content)
-    }
-}
-
-/** The heading of a group of rows. */
-@Composable
-fun Heading(text: String, action: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = edge, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f).semantics { heading() }, Type.small, colors.text2)
-        action()
-    }
-    Line()
-}
-
-@Composable
-private fun pressed(source: MutableInteractionSource, usual: Color, press: Color): Color {
+fun pressed(source: MutableInteractionSource, usual: Color, press: Color): Color {
     val isPressed by source.collectIsPressedAsState()
-    return if (isPressed) press else usual
+    return animateColorAsState(if (isPressed) press else usual, quick()).value
 }
 
-enum class Kind { Main, Usual, Danger }
+enum class Kind { Main, Usual, Danger, Sure }
 
+/** Main is the one of a screen, Danger warns by its color, and Sure is what a question of a dialog is about. A short one shows only its icon. */
 @Composable
-fun Button(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, kind: Kind = Kind.Usual, icon: Int? = null, isBusy: Boolean = false, isEnabled: Boolean = true) {
+fun Button(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, kind: Kind = Kind.Usual, icon: Int? = null, isBusy: Boolean = false, isEnabled: Boolean = true, isShort: Boolean = false) {
     val source = remember { MutableInteractionSource() }
     val (back, front) = when (kind) {
         Kind.Main -> pressed(source, colors.ink, colors.inkPress) to colors.onInk
-        Kind.Usual -> pressed(source, colors.page, colors.press) to colors.text
-        Kind.Danger -> pressed(source, colors.dangerFill, colors.danger) to Color.White
+        Kind.Usual -> pressed(source, colors.block, colors.press) to colors.text
+        Kind.Danger -> pressed(source, colors.block, colors.dangerSoft) to colors.danger
+        Kind.Sure -> pressed(source, colors.dangerFill, colors.dangerLine) to Color.White
     }
-    val shade = if (isEnabled) 1f else 0.4f
+    val frame = when (kind) {
+        Kind.Usual -> colors.control
+        Kind.Danger -> colors.dangerLine
+        else -> Color.Transparent
+    }
     Row(
-        modifier.heightIn(min = 48.dp).clip(shape).background(back.copy(alpha = back.alpha * shade))
-            .then(if (kind == Kind.Usual) Modifier.border(1.dp, colors.control.copy(alpha = shade), shape) else Modifier)
-            .clickable(source, null, isEnabled && !isBusy, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier.heightIn(min = 48.dp).graphicsLayer { alpha = if (isEnabled) 1f else 0.4f }.clip(corners).background(back).border(1.dp, frame, corners)
+            .clickable(source, null, isEnabled && !isBusy, role = Role.Button, onClick = onClick)
+            .then(if (isShort) Modifier.semantics { contentDescription = text } else Modifier).padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (isBusy) Spinner(front) else if (icon != null) Icon(icon, color = front.copy(alpha = shade))
-        Text(text, style = Type.strong, color = front.copy(alpha = shade))
+        if (isBusy) Spinner(front) else if (icon != null) Icon(icon, color = front, size = 18.dp)
+        if (!isShort) Text(text, Modifier.weight(1f, fill = false), Type.strong, front, align = TextAlign.Center)
     }
 }
 
 @Composable
-fun IconButton(drawing: Int, label: String, modifier: Modifier = Modifier, color: Color = colors.text2, onClick: () -> Unit) {
+fun IconButton(drawing: Int, label: String, modifier: Modifier = Modifier, color: Color = colors.text2, isBusy: Boolean = false, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     Box(
-        modifier.size(48.dp).clip(shape).background(pressed(source, colors.page, colors.press))
-            .clickable(source, null, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+        modifier.size(48.dp).padding(2.dp).clip(corners).background(pressed(source, colors.press.copy(alpha = 0f), colors.press))
+            .clickable(source, null, !isBusy, role = Role.Button, onClick = onClick).semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Icon(drawing, color = color) }
+    ) { if (isBusy) Spinner(color) else Icon(drawing, color = color) }
 }
 
-/** A button without a frame, for things of little weight. */
+/** A question mark. What not everybody has to read opens by it. */
 @Composable
-fun Quiet(text: String, isEnabled: Boolean = true, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
+fun Info(isOpen: Boolean, onChange: (Boolean) -> Unit) {
+    val back by animateColorAsState(if (isOpen) colors.fill else colors.fill.copy(alpha = 0f), quick())
+    val label = stringResource(R.string.explain)
     Box(
-        Modifier.heightIn(min = 48.dp).clip(shape).background(pressed(source, colors.page, colors.press))
-            .clickable(source, null, isEnabled, role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        Modifier.size(26.dp).clip(CircleShape).background(back).clickable(role = Role.Button) { onChange(!isOpen) }.semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
-    ) { Text(text, style = Type.small, color = if (isEnabled) colors.text else colors.text3) }
+    ) { Icon(R.drawable.help, color = if (isOpen) colors.text else colors.text3, size = 16.dp) }
 }
 
-/** A line of a list: what it is, a note below and something at the end. */
+/** Points down when something below it is open. */
 @Composable
-fun ListRow(
-    title: String,
-    modifier: Modifier = Modifier,
-    note: String? = null,
-    noteStyle: TextStyle = Type.small,
-    noteColor: Color = colors.text2,
-    onClick: (() -> Unit)? = null,
-    start: (@Composable () -> Unit)? = null,
-    end: (@Composable RowScope.() -> Unit)? = null,
-) {
-    val source = remember { MutableInteractionSource() }
+fun Arrow(isOpen: Boolean, color: Color = colors.text3) {
+    val angle by animateFloatAsState(if (isOpen) 0f else -90f, move())
+    Icon(R.drawable.chevron, Modifier.rotate(angle), color, 18.dp)
+}
+
+@Composable
+fun Switch(isOn: Boolean) {
+    val back by animateColorAsState(if (isOn) colors.accent else colors.block, move())
+    val frame by animateColorAsState(if (isOn) colors.accent else colors.control, move())
+    val knob by animateColorAsState(if (isOn) colors.onAccent else colors.control, move())
+    val at by animateDpAsState(if (isOn) 20.dp else 4.dp, move())
+    Box(Modifier.size(40.dp, 24.dp).background(back, CircleShape).border(1.5.dp, frame, CircleShape)) {
+        Box(Modifier.offset { IntOffset(at.roundToPx(), 4.dp.roundToPx()) }.size(16.dp).background(knob, CircleShape))
+    }
+}
+
+/** One of a few. The mark under the chosen one glides from one to the next. */
+@Composable
+fun <T> Choice(options: List<Triple<T, String, Int>>, chosen: T, onChoose: (T) -> Unit) {
+    val at by animateFloatAsState(options.indexOfFirst { it.first == chosen }.toFloat(), move())
+    val (back, mark, soft) = Triple(colors.chosen, colors.accent, colors.line)
     Row(
-        Modifier.fillMaxWidth().background(pressed(source, colors.page, colors.press))
-            .then(if (onClick != null) modifier.clickable(source, null, role = Role.Button, onClick = onClick) else modifier)
-            .heightIn(min = 60.dp).padding(horizontal = edge, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().clip(corners).drawBehind {
+            val one = size.width / options.size
+            drawRect(back, Offset(at * one, 0f), Size(one, size.height))
+            drawRect(mark, Offset(at * one, size.height - 3.dp.toPx()), Size(one, 3.dp.toPx()))
+            for (i in 1 until options.size) drawRect(soft, Offset(i * one, 0f), Size(1.dp.toPx(), size.height))
+        }.border(1.dp, colors.control, corners),
     ) {
-        start?.invoke()
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(title, style = Type.strong, maxLines = 2)
-            if (note != null) Text(note, style = noteStyle, color = noteColor)
-        }
-        end?.invoke(this)
-    }
-    Line()
-}
-
-/** A row that leads to another page. */
-@Composable
-fun GoRow(title: String, note: String? = null, onClick: () -> Unit) =
-    ListRow(title, note = note, onClick = onClick, end = { Icon(R.drawable.right, color = colors.text3) })
-
-@Composable
-fun Circle(isChosen: Boolean) {
-    Box(Modifier.size(20.dp).border(if (isChosen) 6.dp else 1.5.dp, if (isChosen) colors.accent else colors.control, CircleShape))
-}
-
-@Composable
-fun SwitchRow(title: String, note: String? = null, isOn: Boolean, start: (@Composable () -> Unit)? = null, onChange: (Boolean) -> Unit) {
-    ListRow(title, Modifier.toggleable(isOn, role = Role.Switch, onValueChange = onChange), note, start = start, end = {
-        val isDark = colors.isDark
-        Box(
-            Modifier.size(40.dp, 24.dp).clip(CircleShape).background(if (isOn) colors.accent else Color.Transparent)
-                .border(1.5.dp, if (isOn) colors.accent else colors.control, CircleShape),
-        ) {
-            Box(
-                Modifier.offset(x = if (isOn) 19.dp else 4.dp, y = 4.dp).size(16.dp)
-                    .background(if (!isOn) colors.control else if (isDark) Color(0xFF0A0A0A) else Color.White, CircleShape),
-            )
-        }
-    })
-}
-
-@Composable
-fun <T> Choice(options: List<Pair<T, String>>, chosen: T, onChoose: (T) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(44.dp).clip(shape).border(1.dp, colors.control, shape)) {
-        options.forEachIndexed { i, (value, label) ->
-            if (i > 0) Box(Modifier.size(1.dp, 44.dp).background(colors.control))
-            Box(
-                Modifier.weight(1f).fillMaxSize().background(if (value == chosen) colors.ink else Color.Transparent)
-                    .selectable(value == chosen, role = Role.RadioButton) { onChoose(value) },
-                contentAlignment = Alignment.Center,
-            ) { Text(label, style = Type.small, color = if (value == chosen) colors.onInk else colors.text, maxLines = 1) }
+        for ((value, label, icon) in options) {
+            val color by animateColorAsState(if (value == chosen) colors.text else colors.text2, move())
+            Column(
+                Modifier.weight(1f).selectable(value == chosen, role = Role.RadioButton) { onChoose(value) }.padding(4.dp, 10.dp),
+                Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
+            ) {
+                Icon(icon, color = color, size = 18.dp)
+                Text(label, style = Type.small, color = color, maxLines = 1)
+            }
         }
     }
 }
 
 @Composable
-fun Input(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, problem: String? = null, onDone: () -> Unit = {}) {
-    Column(modifier, Arrangement.spacedBy(6.dp)) {
+fun Input(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, icon: Int? = null, problem: String? = null, onDone: () -> Unit = {}) {
+    val source = remember { MutableInteractionSource() }
+    val isFocused by source.collectIsFocusedAsState()
+    val frame by animateColorAsState(if (problem != null) colors.dangerLine else if (isFocused) colors.accent else colors.control, quick())
+    Column(modifier) {
         BasicTextField(
             value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = hint }, textStyle = Type.body.copy(color = colors.text),
-            singleLine = true, cursorBrush = SolidColor(colors.text), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions { onDone() },
+            singleLine = true, cursorBrush = SolidColor(colors.accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions { onDone() }, interactionSource = source,
             decorationBox = { field ->
-                Box(
-                    Modifier.fillMaxWidth().heightIn(min = 48.dp).border(1.dp, if (problem == null) colors.control else colors.danger, shape).padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.CenterStart,
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).background(if (problem == null) colors.block else colors.dangerSoft, corners)
+                        .border(if (isFocused) 1.5.dp else 1.dp, frame, corners).padding(horizontal = 12.dp),
+                    Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
                 ) {
-                    if (value.isEmpty()) Text(hint, color = colors.text3, maxLines = 1)
-                    field()
+                    if (icon != null) Icon(icon, color = colors.text3, size = 18.dp)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (value.isEmpty()) Text(hint, color = colors.text3, maxLines = 1)
+                        field()
+                    }
                 }
             },
         )
-        if (problem != null) Text(problem, style = Type.small, color = colors.danger)
-    }
-}
-
-/** Something that asks for attention. */
-@Composable
-fun Notice(text: String, modifier: Modifier = Modifier, color: Color = colors.danger) {
-    Row(modifier.fillMaxWidth().border(1.dp, color, shape).padding(12.dp), Arrangement.spacedBy(10.dp)) {
-        Icon(R.drawable.warning, color = color)
-        Text(text, Modifier.weight(1f), Type.small)
+        Unfold(problem) { Text(it, Modifier.padding(top = 6.dp), Type.small, colors.danger) }
     }
 }
 
 @Composable
 fun Ask(title: String, about: String, yes: String, onYes: () -> Unit, onNo: () -> Unit) {
+    val shape = RoundedCornerShape(8.dp)
     Dialog(onNo) {
-        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(shape).background(colors.page).border(1.dp, colors.line, shape).padding(20.dp), Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.widthIn(max = 420.dp).fillMaxWidth().clip(shape).background(colors.block).border(1.dp, colors.line, shape).verticalScroll(rememberScrollState()).padding(20.dp),
+        ) {
             Text(title, style = Type.title)
-            Text(about, color = colors.text2)
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), Arrangement.spacedBy(8.dp, Alignment.End)) {
-                Button(stringResource(R.string.cancel), onNo)
-                Button(yes, onYes, kind = Kind.Danger)
+            Text(about, Modifier.padding(top = 8.dp, bottom = 20.dp), color = colors.text2)
+            FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                Button(stringResource(R.string.cancel), onNo, Modifier.weight(1f))
+                Button(yes, onYes, Modifier.weight(1f), Kind.Sure)
             }
         }
     }

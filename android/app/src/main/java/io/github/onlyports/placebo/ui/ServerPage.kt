@@ -3,6 +3,8 @@ package io.github.onlyports.placebo.ui
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -10,8 +12,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -27,52 +29,72 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Date
-import kotlinx.coroutines.launch
 
 @Composable
-fun ServerPage(kept: Kept, server: Server?, onBack: () -> Unit) {
+fun ServerPage(kept: Kept, server: Server?, checks: Checks, onBack: () -> Unit) {
     if (server == null) { // it has just been deleted
         LaunchedEffect(Unit) { onBack() }
         return
     }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf(server.title) }
-    var checked by remember { mutableStateOf<Checked?>(null) }
+    var isNaming by remember { mutableStateOf(false) }
     var isAsking by remember { mutableStateOf(false) }
 
-    Page(server.title, onBack) {
-        Column(Modifier.padding(edge, 20.dp), Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.name), style = Type.small, color = colors.text2)
-            Input(title, { text ->
-                title = text
-                if (text.isNotBlank()) Store.change { kept -> kept.copy(servers = kept.servers.map { if (it.id == server.id) it.copy(title = text.trim(), isNamed = true) else it }) }
-            }, stringResource(R.string.name))
-        }
-        Line()
-        ListRow(stringResource(R.string.protocol), note = protocolName(server.protocol))
-        ListRow(stringResource(R.string.address), note = server.address, noteStyle = Type.mono)
-        kept.lists[server.list]?.let { known ->
-            val day = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
-            ListRow(stringResource(R.string.updates), note = stringResource(R.string.updates_about, day.format(Date(known.at))))
-            if (known.until.isNotEmpty()) ListRow(stringResource(R.string.until), note = LocalDate.parse(known.until).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)))
-        }
-        Column(Modifier.padding(edge, 20.dp), Arrangement.spacedBy(8.dp)) {
-            when (val c = checked) {
-                is Checked.Works -> Text(stringResource(R.string.works, c.took) + if (c.by.isEmpty()) "" else ", " + c.by, color = colors.good)
-                is Checked.Fails -> Notice(context.say(c.problem))
-                else -> {}
+    Page(stringResource(R.string.new_server), onBack) {
+        Block {
+            Row(Modifier.padding(edge, edge, 4.dp, edge), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                ProtocolMark(server.protocol)
+                Text(server.title, Modifier.weight(1f), Type.title)
+                IconButton(if (isNaming) R.drawable.check else R.drawable.edit, stringResource(R.string.rename)) { isNaming = !isNaming }
             }
-            Button(stringResource(R.string.check), {
-                checked = Checked.Running
-                scope.launch { checked = check(server) }
-            }, Modifier.fillMaxWidth(), isBusy = checked == Checked.Running)
-            Button(stringResource(R.string.share), {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, server.text)
-                context.startActivity(Intent.createChooser(send, null))
-            }, Modifier.fillMaxWidth())
-            Text(stringResource(R.string.share_about), style = Type.small, color = colors.text2)
-            Button(stringResource(R.string.delete), { isAsking = true }, Modifier.fillMaxWidth().padding(top = 16.dp), icon = R.drawable.trash)
+            Unfold(isNaming) {
+                Input(title, { text ->
+                    title = text
+                    if (text.isNotBlank()) Store.change { kept -> kept.copy(servers = kept.servers.map { if (it.id == server.id) it.copy(title = text.trim(), isNamed = true) else it }) }
+                }, stringResource(R.string.name), Modifier.padding(start = edge, end = edge, bottom = edge)) { isNaming = false }
+            }
+            Line()
+            Column(Modifier.padding(edge, 8.dp)) {
+                Fact(R.string.protocol) { Chip(protocolName(server.protocol)) }
+                Fact(R.string.address) { Address(server.address) }
+                kept.lists[server.list]?.let { known ->
+                    val day = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+                    if (known.until.isNotEmpty()) Fact(R.string.until) { Chip(LocalDate.parse(known.until).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG)), R.drawable.calendar) }
+                    Fact(R.string.updates) { Text(day.format(Date(known.at)), style = Type.small, color = colors.text2) }
+                }
+            }
+        }
+        Block {
+            val checked = checks[server]
+            FlowRow(Modifier.fillMaxWidth().padding(edge, 12.dp), Arrangement.SpaceBetween, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Change(checked) {
+                    Row(Modifier.padding(end = 12.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                        when (it) {
+                            is Checked.Works -> {
+                                Dot(colors.good)
+                                Text(stringResource(R.string.took, it.took), style = Type.heading)
+                                if (it.by.isNotEmpty()) Chip(it.by, isData = true)
+                            }
+                            is Checked.Fails -> Text(stringResource(R.string.fails), style = Type.strong, color = colors.danger)
+                            Checked.Running -> Text(stringResource(R.string.checking), color = colors.text2)
+                            null -> Text(stringResource(R.string.not_checked), color = colors.text3)
+                        }
+                    }
+                }
+                Button(stringResource(R.string.check), { checks.run(server) }, icon = R.drawable.pulse, isBusy = checked == Checked.Running)
+            }
+            Unfold((checked as? Checked.Fails)?.problem) { Notice(context.say(it), Modifier.padding(start = edge, end = edge, bottom = edge), isDanger = true) }
+        }
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier, Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
+                Button(stringResource(R.string.share), {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, server.text)
+                    context.startActivity(Intent.createChooser(send, null))
+                }, Modifier.weight(1f), icon = R.drawable.share)
+                Button(stringResource(R.string.delete), { isAsking = true }, Modifier.weight(1f), Kind.Danger, R.drawable.trash)
+            }
+            Text(stringResource(R.string.share_about), style = Type.small, color = colors.text3)
         }
     }
     if (isAsking) {
@@ -80,5 +102,13 @@ fun ServerPage(kept: Kept, server: Server?, onBack: () -> Unit) {
             isAsking = false
             Store.remove(server.id)
         }) { isAsking = false }
+    }
+}
+
+@Composable
+private fun Fact(name: Int, value: @Composable () -> Unit) {
+    FlowRow(Modifier.fillMaxWidth().padding(vertical = 7.dp), Arrangement.SpaceBetween, Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+        Text(stringResource(name), Modifier.padding(end = 12.dp), color = colors.text2)
+        value()
     }
 }

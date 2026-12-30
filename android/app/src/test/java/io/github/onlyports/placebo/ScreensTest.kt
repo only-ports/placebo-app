@@ -3,20 +3,32 @@ package io.github.onlyports.placebo
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.core.graphics.createBitmap
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import io.github.onlyports.placebo.ui.AddPage
+import io.github.onlyports.placebo.ui.Apps
 import io.github.onlyports.placebo.ui.Ask
+import io.github.onlyports.placebo.ui.Checked
+import io.github.onlyports.placebo.ui.Checks
+import io.github.onlyports.placebo.ui.Finder
 import io.github.onlyports.placebo.ui.HomePage
+import io.github.onlyports.placebo.ui.Installed
 import io.github.onlyports.placebo.ui.Journal
+import io.github.onlyports.placebo.ui.Licenses
+import io.github.onlyports.placebo.ui.Pace
 import io.github.onlyports.placebo.ui.ServerPage
 import io.github.onlyports.placebo.ui.SettingsPage
 import io.github.onlyports.placebo.ui.SitesPage
 import io.github.onlyports.placebo.ui.Theme
+import kotlin.math.sin
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,29 +68,56 @@ class ScreensTest(private val name: String, private val page: @Composable () -> 
             Server("c", "A server with a name that is much longer than usual", "amneziawg", "[2001:db8:85a3::8a2e:370:7334]:51820", ""),
         )
         private val kept = Kept(servers, "a", sites = listOf("example.com", "org"), apps = setOf("com.example.bank"), lists = mapOf("x" to Known("2027-03-01", 1, 1_800_000_000_000)))
-        private fun home(status: Status, trouble: Int? = null): @Composable () -> Unit = { HomePage(kept, status, trouble, {}, { _, _ -> true }) {} }
+        private val apps by lazy {
+            listOf("Bank" to 0xFF2563EB, "Browser" to 0xFFD9A13B, "Mail" to 0xFF12894A, "An application with a rather long name" to 0xFF525252).map { (name, color) ->
+                Installed(name.lowercase(), name, false, createBitmap(96, 96).apply { eraseColor(color.toInt()) }.asImageBitmap())
+            }
+        }
+        private val listed = kept.copy(servers = kept.servers.map { if (it.id == "b") it.copy(list = "x") else it })
+        private val pace = Pace().apply {
+            var total = 0L
+            for (i in 0..60) add(Status(received = total.also { total += (900_000 * (1 + sin(i / 4.0)) * (i % 7) / 6).toLong() }), 1000L * (i + 1))
+        }
+
+        @Composable
+        private fun checks(vararg done: Pair<Server, Checked>) = Checks(rememberCoroutineScope()).also { for ((server, checked) in done) it[server] = checked }
+
+        private fun home(status: Status, trouble: String? = null, kept: Kept = this.kept, vararg done: Pair<Server, Checked>): @Composable () -> Unit =
+            { HomePage(kept, status, trouble?.let(::Problem), checks(*done), pace, {}, { _, _ -> true }) {} }
 
         private val pages: Map<String, @Composable () -> Unit> = mapOf(
-            "empty" to { HomePage(Kept(), Status(), null, {}, { _, _ -> true }) {} },
+            "empty" to home(Status(), kept = Kept()),
             "off" to home(Status()),
-            "lost" to home(Status(), R.string.lost),
+            "lost" to home(Status(), LOST),
             "connecting" to home(Status(phase = Phase.Connecting, server = "b")),
             "connected" to home(Status(phase = Phase.Connected, server = "a", took = 48, received = 73_400_320, sent = 2_411_724)),
             "spare" to home(Status(phase = Phase.Connected, server = "b", took = 112, received = 1_048_576, sent = 20_480)),
             "waiting" to home(Status(phase = Phase.Waiting, server = "a", problem = Problem("access-unknown"))),
             "no-network" to home(Status(phase = Phase.NoNetwork)),
+            "checked" to home(
+                Status(), null, kept, servers[0] to Checked.Works(48, "HTTP/3"), servers[1] to Checked.Fails(Problem("certificate-wrong")), servers[2] to Checked.Running,
+            ),
             "add" to { AddPage(Problem("link-damaged"), { _, _ -> true }, {}) {} },
-            "server" to { ServerPage(kept, servers[0]) {} },
-            "listed" to { ServerPage(kept, servers[1].copy(list = "x")) {} },
-            "delete" to { Ask("Delete Warsaw Placebo?", "To add it again you need the link or the file", "Delete", {}, {}) },
+            "scan" to { Finder(true, false, Problem("link-unknown"), {}, {}) {} },
+            "no-camera" to { Finder(false, true, null, {}, {}) {} },
+            "server" to { ServerPage(kept, servers[0], checks(servers[0] to Checked.Works(48, "HTTP/3"))) {} },
+            "listed" to { ServerPage(listed, listed.servers[1], checks(servers[1] to Checked.Fails(Problem("access-unknown")))) {} },
+            "long" to { ServerPage(kept, servers[2], checks()) {} },
+            "delete" to { Ask(stringResource(R.string.delete_title, "Warsaw Placebo"), stringResource(R.string.delete_about), stringResource(R.string.delete), {}, {}) },
             "settings" to { SettingsPage(kept, {}) {} },
+            "apps" to { Apps(apps, setOf("bank"), {}) { _, _ -> } },
+            "apps-coming" to { Apps(null, setOf("bank"), {}) { _, _ -> } },
             "sites" to { SitesPage(kept) {} },
             "journal" to {
                 Journal(
-                    listOf(Site("www.example.com", false), Site("example.org", true)),
-                    listOf(Event(1_800_000_000, "silent", mapOf("server" to "x")), Event(1_799_999_000, "failed", mapOf("server" to "x", "problem" to "no-answer")), Event(1_799_998_000, "moved", emptyMap())),
+                    listOf(Site("www.example.com", false), Site("example.org", true), Site("a-very-long-name-of-a-server.static.cdn.example.net", false)),
+                    listOf(
+                        Event(1_800_000_000, "connected", mapOf("server" to "x", "took" to "48")), Event(1_799_999_900, "silent", mapOf("server" to "x")),
+                        Event(1_799_999_000, "failed", mapOf("server" to "x", "problem" to "no-answer")), Event(1_799_998_000, "moved", emptyMap()),
+                    ),
                 ) {}
             },
+            "licenses" to { Licenses(listOf("The app\n\nA text", "Lucide, the icons\n\nISC License", "example.org/a/library v1.2.3\n\nA text"), {}) },
         )
 
         @JvmStatic

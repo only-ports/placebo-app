@@ -12,14 +12,20 @@ import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
-import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,8 +34,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -44,6 +56,7 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import io.github.onlyports.placebo.Problem
 import io.github.onlyports.placebo.R
+import io.github.onlyports.placebo.Said
 import io.github.onlyports.placebo.say
 import java.util.concurrent.Executors
 
@@ -57,22 +70,40 @@ fun ScanPage(problem: Problem?, onText: (String) -> Boolean, onBack: () -> Unit)
         isAsked = true
     }
     LaunchedEffect(Unit) { if (!isAllowed) permission.launch(Manifest.permission.CAMERA) }
+    Finder(isAllowed, isAsked, problem, { permission.launch(Manifest.permission.CAMERA) }, onBack) { Camera(onText) }
+}
+
+@Composable
+fun Finder(isAllowed: Boolean, isAsked: Boolean, problem: Problem?, onAsk: () -> Unit, onBack: () -> Unit, camera: @Composable () -> Unit) {
+    val context = LocalContext.current
     Page(stringResource(R.string.scan), onBack, isScrolling = false) {
-        Column(Modifier.fillMaxSize().padding(edge), Arrangement.spacedBy(16.dp)) {
-            when {
-                isAllowed -> {
-                    Text(stringResource(R.string.scan_about), color = colors.text2)
-                    if (problem != null) Notice(context.say(problem))
-                    val shape = RoundedCornerShape(6.dp)
-                    Box(Modifier.fillMaxWidth().weight(1f).clip(shape).border(1.dp, colors.line, shape)) { Camera(onText) }
+        if (isAllowed) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                camera()
+                Canvas(Modifier.align(Alignment.Center).padding(32.dp).sizeIn(maxWidth = 280.dp, maxHeight = 280.dp).aspectRatio(1f)) { corners() }
+                Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().widthIn(max = widest).padding(edge)) {
+                    Unfold(problem) { Notice(context.say(it), isDanger = true) }
                 }
-                isAsked -> {
-                    Notice(stringResource(R.string.camera_denied))
-                    Button(stringResource(R.string.camera_ask), { permission.launch(Manifest.permission.CAMERA) })
-                }
+            }
+        } else if (isAsked) {
+            Column(Modifier.widthIn(max = widest).verticalScroll(rememberScrollState()).padding(edge), Arrangement.spacedBy(16.dp)) {
+                Notice(Said(stringResource(R.string.camera_denied), stringResource(R.string.camera_denied_more)))
+                Button(stringResource(R.string.camera_ask), onAsk, Modifier.fillMaxWidth(), Kind.Main)
             }
         }
     }
+}
+
+/** Where the code should be. */
+private fun DrawScope.corners() {
+    val (long, r) = 34.dp.toPx() to 10.dp.toPx()
+    val one = Path().apply {
+        moveTo(0f, long)
+        lineTo(0f, r)
+        quadraticTo(0f, 0f, r, 0f)
+        lineTo(long, 0f)
+    }
+    for (i in 0..3) rotate(90f * i) { drawPath(one, Color.White, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round)) }
 }
 
 @Composable

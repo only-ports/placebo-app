@@ -19,16 +19,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
 import io.github.onlyports.placebo.ui.AddPage
 import io.github.onlyports.placebo.ui.AppsPage
+import io.github.onlyports.placebo.ui.Checks
 import io.github.onlyports.placebo.ui.HomePage
 import io.github.onlyports.placebo.ui.JournalPage
 import io.github.onlyports.placebo.ui.LicensesPage
+import io.github.onlyports.placebo.ui.Pace
 import io.github.onlyports.placebo.ui.ScanPage
 import io.github.onlyports.placebo.ui.ServerPage
 import io.github.onlyports.placebo.ui.SettingsPage
 import io.github.onlyports.placebo.ui.SitesPage
 import io.github.onlyports.placebo.ui.Theme
+import io.github.onlyports.placebo.ui.Turn
 import io.github.onlyports.placebo.ui.isDark
 
 sealed interface Place {
@@ -49,6 +53,8 @@ class MainActivity : ComponentActivity() {
     /** A text that came from another app or from the camera and could not be read. */
     private var problem by mutableStateOf<Problem?>(null)
     private var isDenied by mutableStateOf(false)
+    private val checks = Checks(lifecycleScope)
+    private val pace = Pace()
 
     private val permission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (VpnService.prepare(this) == null) TunnelService.start(this) else isDenied = true
@@ -68,21 +74,23 @@ class MainActivity : ComponentActivity() {
             Theme(kept.look) {
                 val back = { places.removeLastOrNull(); problem = null }
                 BackHandler(places.isNotEmpty()) { back() }
-                when (val place = places.lastOrNull()) {
-                    null -> {
-                        val status by TunnelService.status.collectAsState()
-                        val isLost by TunnelService.isLost.collectAsState()
-                        val trouble = if (isDenied) R.string.denied else if (isLost && status.phase == Phase.Off) R.string.lost else null
-                        HomePage(kept, status, trouble, ::toggle, ::add) { places += it }
+                Turn(places) { place ->
+                    when (place) {
+                        null -> {
+                            val status by TunnelService.status.collectAsState()
+                            val isLost by TunnelService.isLost.collectAsState()
+                            val trouble = if (isDenied) Problem(DENIED) else if (isLost && status.phase == Phase.Off) Problem(LOST) else null
+                            HomePage(kept, status, trouble, checks, pace, ::toggle, ::add) { places += it }
+                        }
+                        Place.Add -> AddPage(problem, ::add, back) { places += it }
+                        Place.Scan -> ScanPage(problem, { add(it) }, back)
+                        Place.Settings -> SettingsPage(kept, back) { places += it }
+                        Place.Apps -> AppsPage(kept, back)
+                        Place.Sites -> SitesPage(kept, back)
+                        Place.Journal -> JournalPage(back)
+                        Place.Licenses -> LicensesPage(back)
+                        is Place.OneServer -> ServerPage(kept, kept.servers.find { it.id == place.id }, checks, back)
                     }
-                    Place.Add -> AddPage(problem, ::add, back) { places += it }
-                    Place.Scan -> ScanPage(problem, { add(it) }, back)
-                    Place.Settings -> SettingsPage(kept, back) { places += it }
-                    Place.Apps -> AppsPage(kept, back)
-                    Place.Sites -> SitesPage(kept, back)
-                    Place.Journal -> JournalPage(back)
-                    Place.Licenses -> LicensesPage(back)
-                    is Place.OneServer -> ServerPage(kept, kept.servers.find { it.id == place.id }, back)
                 }
             }
         }

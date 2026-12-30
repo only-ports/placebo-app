@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -25,10 +26,12 @@ private const val LARGEST_FILE = 256 * 1024
 
 @Composable
 fun AddPage(problem: Problem?, onAdd: (String, String) -> Boolean, onBack: () -> Unit, onGo: (Place) -> Unit) {
+    val context = LocalContext.current
     Page(stringResource(R.string.add), onBack) {
-        Text(stringResource(R.string.add_about), Modifier.padding(edge, 24.dp, edge, 24.dp), color = colors.text2)
-        if (problem != null) Notice(LocalContext.current.say(problem), modifier = Modifier.padding(edge, 0.dp, edge, 24.dp))
-        AddWays(onAdd, onGo) {}
+        Column {
+            Unfold(problem) { Notice(context.say(it), Modifier.padding(bottom = 16.dp), isDanger = true) }
+            AddWays(onAdd, onGo) {}
+        }
     }
 }
 
@@ -39,11 +42,24 @@ fun AddWays(onAdd: (String, String) -> Boolean, onGo: (Place) -> Unit, onRefused
     val file = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && !onAdd(context.textOf(uri), context.nameOf(uri))) onRefused()
     }
-    Column(Modifier.padding(horizontal = edge), Arrangement.spacedBy(8.dp)) {
-        Button(stringResource(R.string.paste), { if (!onAdd(context.clipboard(), "")) onRefused() }, Modifier.fillMaxWidth(), Kind.Main, R.drawable.paste)
-        Button(stringResource(R.string.scan), { onGo(Place.Scan) }, Modifier.fillMaxWidth(), icon = R.drawable.scan)
-        Button(stringResource(R.string.file), { file.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), icon = R.drawable.file)
+    Block {
+        ListRow(stringResource(R.string.link), start = { Mark(R.drawable.link) }, below = { Chips("placebo://", "vless://") })
+        Button(
+            stringResource(R.string.paste), { if (!onAdd(context.clipboard(), "")) onRefused() },
+            Modifier.padding(start = edge, end = edge, bottom = edge).fillMaxWidth(), Kind.Main, R.drawable.paste,
+        )
+        Line()
+        ListRow(stringResource(R.string.scan), start = { Mark(R.drawable.scan) }, onClick = { onGo(Place.Scan) }) { Icon(R.drawable.next, color = colors.text3, size = 18.dp) }
+        Line()
+        ListRow(stringResource(R.string.file), start = { Mark(R.drawable.file) }, below = { Chips("AmneziaWG", "WireGuard") }, onClick = { file.launch(arrayOf("*/*")) }) {
+            Icon(R.drawable.next, color = colors.text3, size = 18.dp)
+        }
     }
+}
+
+@Composable
+private fun Chips(vararg texts: String) = FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    for (t in texts) Chip(t, isData = true)
 }
 
 private fun Context.clipboard(): String =
