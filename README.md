@@ -1,34 +1,58 @@
-# Placebo for Android
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo-light.svg" alt="Placebo" height="60">
+  </picture>
+</p>
 
-An app that takes the traffic of a phone through a server of yours. It speaks three protocols, and when one of them is
-blocked it goes on to the next by itself:
+<p align="center">
+  Android app for Placebo, VLESS and AmneziaWG<br>
+  that goes on to the next server when one is blocked.
+</p>
 
-- **[Placebo](https://github.com/only-ports/placebo)**, which looks like a browser on an ordinary site and opens new sites
-  fast,
-- **VLESS** with REALITY, XHTTP and the other usual transports, by Xray inside of the app,
-- **AmneziaWG** and WireGuard, over UDP.
+<p align="center">
+  <a href="#what-it-does">What it does</a> &middot;
+  <a href="#build">Build</a> &middot;
+  <a href="https://github.com/only-ports/placebo">The protocol</a> &middot;
+  <a href="https://github.com/only-ports/hopium">Your own servers</a>
+</p>
 
-A server comes as a link, a QR code or a file. [Hopium](https://github.com/only-ports/hopium) makes all of them.
+<img src="docs/images/screens-light.png" alt="Three screens: connected through Warsaw with the traffic by HTTP/3 and HTTP/2, a server with all its protocols, and the settings">
 
-With a server of Hopium one link is enough: the app gets all other entries of the access through it and learns by itself when
-a port changes or a server is added. After new keys you still need the new link.
+<br>
 
-This is an early version.
+> [!NOTE]
+> This is an early version. There is no APK to download yet, [build it](#build) yourself.
+
+## Protocols
+
+| | |
+|---|---|
+| **[Placebo](https://github.com/only-ports/placebo)** | looks like a browser on an ordinary site and opens new sites fast |
+| **VLESS** | with REALITY, XHTTP and the other usual transports, by Xray inside of the app |
+| **AmneziaWG** and WireGuard | over UDP |
+
+A server comes as a link, a QR code or a file. [Hopium](https://github.com/only-ports/hopium) makes all of them. With a server of
+Hopium one link is enough: the app gets all other entries of the access through it and learns by itself when a port changes or a
+server is added. After new keys you still need the new link.
 
 ## What it does
 
-- Tries the chosen server first and the others from the list after it. While nothing works, nothing goes past the servers.
-- Checks a server when applications speak and nobody answers, because a blocked one often stays silent instead of closing.
-- Lets some applications and sites go directly.
-- Has a button for the quick settings and works with "Always-on VPN" of the system.
+- **Goes on when a server is blocked.** It tries the chosen one first and the others of the same route after it. While
+  nothing works, nothing goes past the servers.
+- **Notices silence.** It checks a server when applications speak and nobody answers, because a blocked one often stays silent
+  instead of closing.
+- **Shows how the traffic goes:** by HTTP/3 or HTTP/2, how fast and why.
+- **Lets some applications and sites go directly.**
+- **Fits into the system:** a button for the quick settings and "Always-on VPN".
 
-It sends nothing to us. To see whether a server works it asks `cp.cloudflare.com` or `www.gstatic.com` through it for an
+**It sends nothing to us.** To see whether a server works it asks `cp.cloudflare.com` or `www.gstatic.com` through it for an
 empty page, the same one that phones and browsers ask for.
 
 ## Build
 
-You need Go 1.27, JDK 17 or later and the Android SDK 37 with an NDK. The library has to lie next to this folder, in
-`../placebo`.
+The app needs Android 8 or later. To build it you need Go 1.27, JDK 17 or later and the Android SDK 37 with an NDK. The library
+has to lie next to this folder, in `../placebo`.
 
 ```bash
 cd android
