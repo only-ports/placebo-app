@@ -46,7 +46,7 @@ fun ProtocolMark(protocol: String, isSmall: Boolean = false) {
     val (icon, tint) = when (protocol) {
         "placebo" -> R.drawable.pill to colors.placebo
         "vless" -> R.drawable.zap to colors.vless
-        "amneziawg" -> R.drawable.shield to colors.amneziawg
+        "amneziawg" -> R.drawable.amneziawg to colors.amneziawg
         else -> R.drawable.nodes to colors.text2
     }
     Mark(icon, tint, isSmall, protocolName(protocol))

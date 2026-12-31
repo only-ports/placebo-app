@@ -74,6 +74,12 @@ class ScreensTest(private val name: String, private val page: @Composable () -> 
             }
         }
         private val listed = kept.copy(servers = kept.servers.map { if (it.id == "b") it.copy(list = "x") else it })
+        private val ways = listOf("Warsaw" to "w", "Through Paris" to "p").flatMap { (name, id) ->
+            listOf("AmneziaWG" to "amneziawg", "Placebo" to "placebo", "VLESS XHTTP" to "vless", "VLESS" to "vless").mapIndexed { i, (title, protocol) ->
+                Server("$id${i + 1}".replace("w", "g"), "$name $title", protocol, "203.0.113.10:${if (i == 0) 8443 else 443}", "", "x", "$id/$i/$id")
+            }
+        } + servers[0]
+        private val grouped = kept.copy(servers = ways, chosen = "g4")
         private val pace = Pace().apply {
             var total = 0L
             for (i in 0..60) add(Status(received = total.also { total += (900_000 * (1 + sin(i / 4.0)) * (i % 7) / 6).toLong() }), 1000L * (i + 1))
@@ -97,6 +103,8 @@ class ScreensTest(private val name: String, private val page: @Composable () -> 
             "checked" to home(
                 Status(), null, kept, servers[0] to Checked.Works(48, "HTTP/3"), servers[1] to Checked.Fails(Problem("certificate-wrong")), servers[2] to Checked.Running,
             ),
+            "groups" to home(Status(phase = Phase.Connected, server = "g4", took = 48, received = 73_400_320, sent = 2_411_724), null, grouped, ways[0] to Checked.Works(131, ""), ways[1] to Checked.Works(48, "HTTP/3")),
+            "groups-folded" to home(Status(), null, grouped.copy(chosen = "a"), ways[4] to Checked.Works(131, ""), ways[5] to Checked.Works(48, "HTTP/3")),
             "deleted" to home(Status(), null, kept.copy(servers = servers.take(1), deleted = servers.drop(1))),
             "add" to { AddPage(Problem("link-damaged"), { _, _ -> true }, {}) {} },
             "scan" to { Finder(true, false, Problem("link-unknown"), {}, {}) {} },

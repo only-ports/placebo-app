@@ -23,12 +23,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -41,6 +43,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.onlyports.placebo.Core
+import io.github.onlyports.placebo.Group
 import io.github.onlyports.placebo.Kept
 import io.github.onlyports.placebo.Phase
 import io.github.onlyports.placebo.Place
@@ -50,6 +53,7 @@ import io.github.onlyports.placebo.Server
 import io.github.onlyports.placebo.Status
 import io.github.onlyports.placebo.Store
 import io.github.onlyports.placebo.TunnelService
+import io.github.onlyports.placebo.grouped
 import io.github.onlyports.placebo.say
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -129,11 +133,16 @@ private fun Empty() {
 
 @Composable
 private fun Servers(kept: Kept, status: Status, checks: Checks, onGo: (Place) -> Unit) {
-    Section(stringResource(R.string.servers), R.drawable.nodes, kept.servers.size, action = {
+    val groups = remember(kept.servers) { kept.servers.grouped() }
+    Section(stringResource(R.string.servers), R.drawable.nodes, groups.size, action = {
         IconButton(R.drawable.pulse, stringResource(R.string.check), isBusy = checks.isRunning) { kept.servers.forEach(checks::run) }
         IconButton(R.drawable.plus, stringResource(R.string.add)) { onGo(Place.Add) }
     }) {
-        Rows(kept.servers, { it.id }) { ServerRow(it, it.id == kept.chosen, status.phase == Phase.Connected && status.server == it.id, checks[it], onGo) }
+        val used = if (status.phase == Phase.Connected) status.server else ""
+        Rows(groups, { it.id }) { group ->
+            if (group.servers.size == 1) group.servers[0].let { ServerRow(it, it.title, it.id == kept.chosen, it.id == used, checks[it], onGo) }
+            else GroupRow(group, kept.chosen, used, checks, onGo)
+        }
         Unfold(kept.deleted.ifEmpty { null }) { Deleted(it) }
     }
 }
@@ -168,26 +177,74 @@ private fun Deleted(servers: List<Server>) {
     }
 }
 
+/** One way with several protocols. They are behind the arrow, open at first where the chosen one is. */
 @Composable
-private fun ServerRow(server: Server, isChosen: Boolean, isUsed: Boolean, checked: Checked?, onGo: (Place) -> Unit) {
+private fun GroupRow(group: Group, chosen: String, used: String, checks: Checks, onGo: (Place) -> Unit) {
+    val mine = group.servers.find { it.id == chosen }
+    var isOpen by rememberSaveable(group.id) { mutableStateOf(mine != null) }
+    val accent = colors.accent
+    val lit by animateFloatAsState(if (mine != null && !isOpen) 1f else 0f, move())
+    val back by animateColorAsState(if (mine != null && !isOpen) colors.chosen else colors.block, move())
+    val best = group.servers.mapNotNull { (checks[it] as? Checked.Works)?.took }.minOrNull()
+    Column {
+        ListRow(
+            group.title,
+            Modifier.drawBehind { drawRect(accent, size = Size(3.dp.toPx(), size.height), alpha = lit) },
+            start = { Ticked(if (mine != null) 1f else 0f, back) { Mark(R.drawable.nodes) } },
+            back = back,
+            onClick = { isOpen = !isOpen },
+            below = {
+                Unfold(!isOpen) {
+                    Row(Modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                        if (mine != null) {
+                            ProtocolMark(mine.protocol, isSmall = true)
+                            Text(group.label(mine), style = Type.small, color = colors.text2)
+                        } else group.servers.map { it.protocol }.distinct().forEach { ProtocolMark(it, isSmall = true) }
+                    }
+                }
+            },
+        ) {
+            if (best != null) Chip(stringResource(R.string.took, best), tone = Tone.Good, isData = true)
+            if (!isOpen && group.servers.any { it.id == used }) UsedDot()
+            Arrow(isOpen)
+        }
+        Unfold(isOpen) {
+            Column(Modifier.background(colors.page)) {
+                Line()
+                Rows(group.servers, { it.id }) { ServerRow(it, group.label(it), it.id == chosen, it.id == used, checks[it], onGo, usual = colors.page) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsedDot() {
+    val used = stringResource(R.string.used)
+    Box(Modifier.semantics { contentDescription = used }) { Dot(colors.good) }
+}
+
+/** A mark with a tick, as far as it is chosen. */
+@Composable
+private fun Ticked(chosen: Float, back: Color, mark: @Composable () -> Unit) = Box {
+    mark()
+    Box(
+        Modifier.align(Alignment.BottomEnd).offset(5.dp, 5.dp).graphicsLayer { scaleX = chosen; scaleY = chosen; alpha = chosen }.size(18.dp)
+            .background(colors.accent, CircleShape).border(1.5.dp, back, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) { Icon(R.drawable.check, color = colors.onAccent, size = 11.dp) }
+}
+
+@Composable
+private fun ServerRow(server: Server, title: String, isChosen: Boolean, isUsed: Boolean, checked: Checked?, onGo: (Place) -> Unit, usual: Color = colors.block) {
     val context = LocalContext.current
     val accent = colors.accent
     val chosen by animateFloatAsState(if (isChosen) 1f else 0f, move())
-    val back by animateColorAsState(if (isChosen) colors.chosen else colors.block, move())
+    val back by animateColorAsState(if (isChosen) colors.chosen else usual, move())
     ListRow(
-        server.title,
+        title,
         Modifier.selectable(isChosen, role = Role.RadioButton) { Store.change { it.copy(chosen = server.id) } }
             .drawBehind { drawRect(accent, size = Size(3.dp.toPx(), size.height), alpha = chosen) },
-        start = {
-            Box {
-                ProtocolMark(server.protocol)
-                Box(
-                    Modifier.align(Alignment.BottomEnd).offset(5.dp, 5.dp).graphicsLayer { scaleX = chosen; scaleY = chosen; alpha = chosen }.size(18.dp)
-                        .background(accent, CircleShape).border(1.5.dp, back, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(R.drawable.check, color = colors.onAccent, size = 11.dp) }
-            }
-        },
+        start = { Ticked(chosen, back) { ProtocolMark(server.protocol) } },
         back = back,
         below = {
             FlowRow(Modifier.animateContentSize(move()), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
@@ -199,8 +256,7 @@ private fun ServerRow(server: Server, isChosen: Boolean, isUsed: Boolean, checke
             Unfold((checked as? Checked.Fails)?.problem) { Text(context.say(it).title, style = Type.small, color = colors.danger) }
         },
     ) {
-        val used = stringResource(R.string.used)
-        if (isUsed) Box(Modifier.semantics { contentDescription = used }) { Dot(colors.good) }
+        if (isUsed) UsedDot()
         IconButton(R.drawable.next, stringResource(R.string.about_server, server.title), Modifier.offset(12.dp)) { onGo(Place.OneServer(server.id)) }
     }
 }
