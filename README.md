@@ -17,7 +17,10 @@
   <a href="https://github.com/only-ports/hopium">Your own servers</a>
 </p>
 
-<img src="docs/images/screens-light.png" alt="Three screens: connected through Warsaw with the traffic by HTTP/3 and HTTP/2, a server with all its protocols, and the settings">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/screens-dark.png">
+  <img src="docs/images/screens-light.png" alt="Three screens: connected through Warsaw with the traffic by HTTP/3 and HTTP/2, a spare in use because the chosen server does not answer, and the settings">
+</picture>
 
 <br>
 
