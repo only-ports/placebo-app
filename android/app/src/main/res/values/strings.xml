@@ -20,6 +20,9 @@
     <string name="received">Received</string>
     <string name="sent">Sent</string>
     <string name="pace">%1$s/s</string>
+    <string name="quic_works">Pages go by HTTP/3, big downloads by TCP</string>
+    <string name="quic_slow">The network slows HTTP/3 down, so downloads go by TCP at once</string>
+    <string name="quic_blocked">HTTP/3 does not get through here, everything goes by TCP</string>
     <string name="denied">The VPN is not allowed</string>
     <string name="denied_more">Turn the connection on again and agree to the question of the system</string>
     <string name="lost">The connection was closed</string>
@@ -58,8 +61,8 @@
     <string name="delete_listed">You can bring it back at the end of the list of servers</string>
     <string name="deleted">Deleted</string>
     <string name="bring_back">Bring %1$s back</string>
-    <string name="goes_on">Spare servers</string>
-    <string name="goes_on_about">When the chosen server does not answer, the app takes the next one from the list</string>
+    <string name="goes_on">Spare protocols</string>
+    <string name="goes_on_about">When the chosen protocol does not answer, the app takes another one of the same route</string>
     <string name="always">Autostart</string>
     <string name="always_about">Placebo → Always-on VPN</string>
     <string name="directly">Directly</string>
@@ -90,6 +93,12 @@
     <string name="event_silent">Stopped answering</string>
     <string name="event_moved">Another network</string>
     <string name="event_no_network">The internet is gone</string>
+    <string name="event_instead">Instead of %1$s</string>
+    <string name="event_quic_slow">The network slows HTTP/3 down</string>
+    <string name="event_quic_slow_more">Downloads go by TCP now</string>
+    <string name="event_quic_blocked">HTTP/3 does not get through</string>
+    <string name="event_quic_blocked_more">Everything goes by TCP now</string>
+    <string name="event_quic_works">HTTP/3 works again</string>
     <string name="problem_link_unknown">There is no link or file of a server here</string>
     <string name="problem_link_damaged">The link is damaged</string>
     <string name="problem_link_damaged_more">Maybe not all of it was copied</string>

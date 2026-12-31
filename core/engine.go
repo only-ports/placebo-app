@@ -44,6 +44,8 @@ type Status struct {
 	In      int64    `json:"in"`
 	Out     int64    `json:"out"`
 	Sites   []Site   `json:"sites"`
+	Paths   []Path   `json:"paths"` // how traffic goes to the server that works
+	QUIC    string   `json:"quic"`  // how the network treats HTTP/3: works, slow, blocked, or empty
 }
 
 // Event is a line of the journal.
@@ -76,6 +78,8 @@ type live struct {
 	Server
 	way  way
 	took time.Duration
+	path Path
+	quic placebo.QUICState // that was told last
 }
 
 // Engine keeps the device connected.
@@ -172,8 +176,13 @@ func (e *Engine) Serve(ctx context.Context, dev io.ReadWriteCloser) error {
 // Status returns what the engine is doing.
 func (e *Engine) Status() Status {
 	e.mu.Lock()
-	s := e.status
+	s, now := e.status, e.now
 	e.mu.Unlock()
+	s.Paths = []Path{}
+	if now != nil && s.Phase == Connected {
+		paths, quic := pathsOf(now)
+		s.Paths, s.QUIC = paths, string(quic)
+	}
 	s.In, s.Out, s.Sites = e.tunnel.in.Load(), e.tunnel.out.Load(), e.tunnel.sites()
 	return s
 }
@@ -278,7 +287,11 @@ func (e *Engine) run(ctx context.Context) {
 		}
 		pause = e.times.again
 		e.use(l)
-		e.note("connected", "server", l.ID, "took", l.took.Milliseconds())
+		values := []any{"server", l.ID, "took", l.took.Milliseconds()}
+		if s, _ := e.look(); s.Chosen != l.ID {
+			values = append(values, "instead", s.Chosen)
+		}
+		e.note("connected", values...)
 		e.change(func(s *Status) {
 			*s = Status{Phase: Connected, Server: l.ID, Since: time.Now().Unix(), Took: l.took.Milliseconds()}
 		})
@@ -414,7 +427,7 @@ func (e *Engine) try(ctx context.Context, s Server) (*live, error) {
 		w.Close()
 		return nil, err
 	}
-	return &live{s, w, took}, nil
+	return &live{Server: s, way: w, took: took, path: c.path()}, nil
 }
 
 // check asks for a tiny page through a server.
@@ -508,6 +521,7 @@ func (e *Engine) watch(ctx context.Context, l *live) *live {
 		if ctx.Err() != nil {
 			return nil
 		}
+		e.tellQUIC(l)
 		if chosen := e.chosenAgain(ctx, l); chosen != nil {
 			return chosen
 		}
@@ -525,6 +539,21 @@ func (e *Engine) watch(ctx context.Context, l *live) *live {
 		}
 		calm = time.Now()
 	}
+}
+
+// tellQUIC writes down when the network begins to treat HTTP/3 in another way: it explains the speed.
+func (e *Engine) tellQUIC(l *live) {
+	_, now := pathsOf(l)
+	if now == l.quic || now == placebo.QUICUnknown {
+		return
+	}
+	was := l.quic
+	l.quic = now
+	if now == placebo.QUICWorks && was == placebo.QUICUnknown {
+		return // as usual
+	}
+	e.note("quic-"+string(now), "server", l.ID)
+	e.change(func(*Status) {})
 }
 
 // chosenAgain returns the chosen server when a spare is in use and is not needed any more. Going back breaks what is open,

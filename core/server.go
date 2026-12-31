@@ -42,10 +42,20 @@ type splicer interface {
 	Splice(ctx context.Context, app net.Conn, network, address string) error
 }
 
+// Path is a part of what a server carries.
+type Path struct {
+	Name string `json:"name"` // like HTTP/3
+	Over string `json:"over"` // TCP or UDP
+	In   int64  `json:"in"`   // on the wire, 0 when it is not counted
+	Out  int64  `json:"out"`
+}
+
 // config is a text that was understood.
 type config interface {
 	found() Found
 	open() (way, error)
+	// path tells how traffic goes when there is only one way to go, a client of Placebo tells it by itself.
+	path() Path
 	// secret is the key that proves to the server who we are, or nil when a list can not be asked for, see list.go.
 	secret() []byte
 }

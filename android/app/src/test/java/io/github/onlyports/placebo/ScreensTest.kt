@@ -82,7 +82,10 @@ class ScreensTest(private val name: String, private val page: @Composable () -> 
         private val grouped = kept.copy(servers = ways, chosen = "g4")
         private val pace = Pace().apply {
             var total = 0L
-            for (i in 0..60) add(Status(received = total.also { total += (900_000 * (1 + sin(i / 4.0)) * (i % 7) / 6).toLong() }), 1000L * (i + 1))
+            for (i in 0..60) {
+                val sum = total.also { total += (900_000 * (1 + sin(i / 4.0)) * (i % 7) / 6).toLong() }
+                add(Status(received = sum, paths = listOf(Path("HTTP/3", "UDP", sum / 20), Path("HTTP/2", "TCP", sum))), 1000L * (i + 1))
+            }
         }
 
         @Composable
@@ -96,7 +99,8 @@ class ScreensTest(private val name: String, private val page: @Composable () -> 
             "off" to home(Status()),
             "lost" to home(Status(), LOST),
             "connecting" to home(Status(phase = Phase.Connecting, server = "b")),
-            "connected" to home(Status(phase = Phase.Connected, server = "a", took = 48, received = 73_400_320, sent = 2_411_724)),
+            "connected" to home(Status(phase = Phase.Connected, server = "a", took = 48, received = 73_400_320, sent = 2_411_724, paths = listOf(Path("HTTP/3", "UDP", 6_291_456), Path("HTTP/2", "TCP", 71_303_168)), quic = "slow")),
+            "one-path" to home(Status(phase = Phase.Connected, server = "b", took = 48, received = 73_400_320, sent = 2_411_724, paths = listOf(Path("XHTTP", "TCP", 0))), kept = kept.copy(chosen = "b")),
             "spare" to home(Status(phase = Phase.Connected, server = "b", took = 112, received = 1_048_576, sent = 20_480)),
             "waiting" to home(Status(phase = Phase.Waiting, server = "a", problem = Problem("access-unknown"))),
             "no-network" to home(Status(phase = Phase.NoNetwork)),
@@ -123,6 +127,7 @@ class ScreensTest(private val name: String, private val page: @Composable () -> 
                     listOf(
                         Event(1_800_000_000, "connected", mapOf("server" to "x", "took" to "48")), Event(1_799_999_900, "silent", mapOf("server" to "x")),
                         Event(1_799_999_000, "failed", mapOf("server" to "x", "problem" to "no-answer")), Event(1_799_998_000, "moved", emptyMap()),
+                        Event(1_799_997_000, "quic-slow", mapOf("server" to "x")), Event(1_799_996_000, "connected", mapOf("server" to "x", "instead" to "y")),
                     ),
                 ) {}
             },

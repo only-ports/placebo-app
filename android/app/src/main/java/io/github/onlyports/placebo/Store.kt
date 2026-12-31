@@ -33,6 +33,7 @@ enum class Look { System, Light, Dark }
 data class Kept(
     val servers: List<Server> = emptyList(),
     val chosen: String = "",
+    /** To another protocol of the same way when the chosen server does not answer. */
     val goesOn: Boolean = true,
     /** Sites and applications that go past the servers. */
     val sites: List<String> = emptyList(),

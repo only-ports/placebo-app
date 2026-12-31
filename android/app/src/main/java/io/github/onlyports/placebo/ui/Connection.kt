@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +70,7 @@ import io.github.onlyports.placebo.Problem
 import io.github.onlyports.placebo.R
 import io.github.onlyports.placebo.Said
 import io.github.onlyports.placebo.Status
+import io.github.onlyports.placebo.reasonOf
 import io.github.onlyports.placebo.say
 import io.github.onlyports.placebo.textOf
 
@@ -79,6 +81,8 @@ class Pace {
     }
 
     val points = mutableStateListOf<Float>() // bytes in a second
+    val byPath = mutableStateMapOf<String, Float>() // the same now, by the names of the paths
+    private var last = emptyMap<String, Long>()
     private var total = 0L
     private var at = 0L
 
@@ -87,6 +91,10 @@ class Pace {
         val passed = time - at
         if (sum < total) points.clear() // another connection counts from the start
         else if (at != 0L && passed > 0) points += (sum - total) * 1000f / passed
+        val paths = now.paths.associate { it.name to it.bytes }
+        byPath.keys.retainAll(paths.keys)
+        for ((name, bytes) in paths) byPath[name] = if (at != 0L && passed > 0) maxOf(0L, bytes - (last[name] ?: 0)) * 1000f / passed else 0f
+        last = paths
         if (points.size > POINTS) points.removeRange(0, points.size - POINTS)
         total = sum
         at = time
@@ -129,7 +137,12 @@ fun Connection(kept: Kept, status: Status, trouble: Problem?, pace: Pace, onTogg
             }
             Unfold(notice) { Notice(it, Modifier.padding(top = 16.dp)) }
         }
-        Unfold(if (status.phase == Phase.Connected) status else null) { Numbers(it, pace) }
+        Unfold(if (status.phase == Phase.Connected) status else null) {
+            Column {
+                Numbers(it, pace)
+                if (it.paths.isNotEmpty()) Paths(it, pace)
+            }
+        }
     }
 }
 
@@ -260,6 +273,39 @@ private fun Numbers(status: Status, pace: Pace) {
             Modifier.padding(edge, 8.dp, edge, 0.dp), Type.data, colors.text2, 1,
         )
         Curve(pace.points)
+    }
+}
+
+/** By which protocols it goes to the server right now, and why so. */
+@Composable
+private fun Paths(status: Status, pace: Pace) {
+    val context = LocalContext.current
+    val all = status.paths.sumOf { it.bytes }
+    Line()
+    Column(Modifier.fillMaxWidth().padding(edge, 12.dp), Arrangement.spacedBy(12.dp)) {
+        for (path in status.paths) Column(Modifier.semantics(mergeDescendants = true) {}, Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Text(path.name, style = Type.strong, maxLines = 1)
+                Chip(path.over)
+                if (all > 0) Text(
+                    stringResource(R.string.pace, Formatter.formatShortFileSize(context, pace.byPath[path.name]?.toLong() ?: 0)),
+                    Modifier.weight(1f), Type.data, colors.text2, 1, TextAlign.End,
+                )
+            }
+            if (all > 0) Share(path.bytes.toFloat() / all)
+        }
+        reasonOf(status)?.let { Text(stringResource(it), style = Type.small, color = colors.text2) }
+    }
+}
+
+/** How much of everything it is. */
+@Composable
+private fun Share(part: Float) {
+    val shown by animateFloatAsState(part, move(300))
+    val (back, front) = colors.lineSoft to colors.accent
+    Canvas(Modifier.fillMaxWidth().height(3.dp)) {
+        drawRect(back)
+        drawRect(front, size = Size(size.width * shown, size.height))
     }
 }
 

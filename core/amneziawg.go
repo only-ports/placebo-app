@@ -159,6 +159,8 @@ func (c amneziaConfig) found() Found {
 	return Found{Protocol: AmneziaWG, Address: c.endpoint, Text: c.text}
 }
 
+func (c amneziaConfig) path() Path { return Path{Name: "AmneziaWG", Over: "UDP"} }
+
 func (c amneziaConfig) secret() []byte { return c.shared }
 
 func (c amneziaConfig) open() (way, error) {

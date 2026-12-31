@@ -57,7 +57,7 @@ object Core {
     }
 
     fun apply(kept: Kept) {
-        val servers = JSONArray(kept.servers.map { JSONObject().put("id", it.id).put("text", it.text) })
+        val servers = JSONArray(kept.candidates().map { JSONObject().put("id", it.id).put("text", it.text) })
         open(set(JSONObject().put("servers", servers).put("chosen", kept.chosen).put("goesOn", kept.goesOn).put("direct", JSONArray(kept.sites)).toString()))
     }
 
@@ -72,6 +72,7 @@ object Core {
             s.getInt("version"), Phase.of(s.getString("phase")), s.getString("server"), s.getLong("since"), s.getLong("took"),
             s.optJSONObject("problem")?.let(::problemOf), s.getLong("in"), s.getLong("out"),
             s.getJSONArray("sites").objects().map { Site(it.getString("name"), it.getBoolean("direct")) },
+            s.getJSONArray("paths").objects().map { Path(it.getString("name"), it.getString("over"), it.getLong("in") + it.getLong("out")) }, s.getString("quic"),
         )
     }
 
@@ -82,6 +83,8 @@ object Core {
 
 data class Problem(val code: String, val values: Map<String, String> = emptyMap())
 class Found(val title: String, val protocol: String, val address: String, val text: String)
+/** A part of what a server carries: by which protocol, over TCP or UDP, and how much so far. */
+data class Path(val name: String, val over: String, val bytes: Long)
 data class Site(val name: String, val isDirect: Boolean)
 class Event(val at: Long, val code: String, val values: Map<String, String>)
 
@@ -104,6 +107,9 @@ data class Status(
     val received: Long = 0,
     val sent: Long = 0,
     val sites: List<Site> = emptyList(),
+    val paths: List<Path> = emptyList(),
+    /** How the network treats HTTP/3: works, slow, blocked, or empty when that does not matter. */
+    val quic: String = "",
 )
 
 fun JSONArray.objects(): List<JSONObject> = List(length()) { getJSONObject(it) }

@@ -32,6 +32,7 @@ type object = map[string]any
 
 type vlessConfig struct {
 	title, address, text string
+	by                   Path
 	outbound             *xray.OutboundHandlerConfig
 }
 
@@ -116,7 +117,13 @@ func parseVLESS(text string) (config, error) {
 	if err := json.Unmarshal(settings, &detour); err != nil {
 		return damaged("settings")
 	}
-	c := vlessConfig{title: u.Fragment, address: net.JoinHostPort(u.Hostname(), u.Port()), text: text}
+	c := vlessConfig{title: u.Fragment, address: net.JoinHostPort(u.Hostname(), u.Port()), text: text, by: Path{Name: transports[network], Over: "TCP"}}
+	if c.by.Name == "" {
+		c.by.Name = "VLESS"
+	}
+	if c.by.Name == "XHTTP" && len(alpn) == 1 && alpn[0] == "h3" {
+		c.by.Over = "UDP"
+	}
 	if c.outbound, err = detour.Build(); err != nil {
 		return damaged("settings")
 	}
@@ -126,6 +133,11 @@ func parseVLESS(text string) (config, error) {
 func (c vlessConfig) found() Found {
 	return Found{Title: c.title, Protocol: VLESS, Address: c.address, Text: c.text}
 }
+
+// transports have names of their own.
+var transports = map[string]string{"xhttp": "XHTTP", "splithttp": "XHTTP", "ws": "WebSocket", "httpupgrade": "HTTPUpgrade", "grpc": "gRPC"}
+
+func (c vlessConfig) path() Path { return c.by }
 
 func (c vlessConfig) secret() []byte { return nil }
 

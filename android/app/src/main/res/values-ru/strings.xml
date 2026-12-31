@@ -19,6 +19,9 @@
     <string name="received">Получено</string>
     <string name="sent">Отправлено</string>
     <string name="pace">%1$s/с</string>
+    <string name="quic_works">Сайты идут по HTTP/3, большие загрузки по TCP</string>
+    <string name="quic_slow">Сеть замедляет HTTP/3, поэтому загрузки сразу уходят на TCP</string>
+    <string name="quic_blocked">HTTP/3 здесь не проходит, всё идёт по TCP</string>
     <string name="denied">VPN не разрешён</string>
     <string name="denied_more">Включите соединение ещё раз и согласитесь на запрос системы</string>
     <string name="lost">Соединение закрыто</string>
@@ -57,8 +60,8 @@
     <string name="delete_listed">Вернуть его можно в конце списка серверов</string>
     <string name="deleted">Удалённые</string>
     <string name="bring_back">Вернуть %1$s</string>
-    <string name="goes_on">Запасные серверы</string>
-    <string name="goes_on_about">Если выбранный сервер не отвечает, приложение перейдёт к следующему в списке</string>
+    <string name="goes_on">Запасные протоколы</string>
+    <string name="goes_on_about">Если выбранный протокол не отвечает, приложение возьмёт другой из того же маршрута</string>
     <string name="always">Автозапуск</string>
     <string name="always_about">Placebo → Постоянная VPN</string>
     <string name="directly">Напрямую</string>
@@ -89,6 +92,12 @@
     <string name="event_silent">Перестал отвечать</string>
     <string name="event_moved">Другая сеть</string>
     <string name="event_no_network">Интернет пропал</string>
+    <string name="event_instead">Вместо: %1$s</string>
+    <string name="event_quic_slow">Сеть замедляет HTTP/3</string>
+    <string name="event_quic_slow_more">Загрузки теперь идут по TCP</string>
+    <string name="event_quic_blocked">HTTP/3 не проходит</string>
+    <string name="event_quic_blocked_more">Всё теперь идёт по TCP</string>
+    <string name="event_quic_works">HTTP/3 снова работает</string>
     <string name="problem_link_unknown">Здесь нет ссылки или файла сервера</string>
     <string name="problem_link_damaged">Ссылка повреждена</string>
     <string name="problem_link_damaged_more">Возможно, скопирована не целиком</string>

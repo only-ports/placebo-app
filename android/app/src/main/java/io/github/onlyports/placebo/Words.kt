@@ -49,16 +49,27 @@ fun Context.say(p: Problem): Said {
     }
 }
 
+/** Why traffic goes the way it does, or nothing to say. */
+fun reasonOf(status: Status): Int? = when (status.quic) {
+    "works" -> R.string.quic_works
+    "slow" -> R.string.quic_slow
+    "blocked" -> R.string.quic_blocked
+    else -> null
+}
+
 /** Troubles that the app finds by itself, the core does not know about them. */
 const val DENIED = "vpn-denied"
 const val LOST = "vpn-lost"
 
 /** A line of the journal: what has happened, and to which server. */
 fun Context.say(e: Event): Said {
-    val id = e.values["server"].orEmpty()
-    val server = Store.kept.value.servers.find { it.id == id }?.title ?: getString(R.string.removed_server)
+    fun title(id: String) = Store.kept.value.servers.find { it.id == id }?.title ?: getString(R.string.removed_server)
+    val server = title(e.values["server"].orEmpty())
     return when (e.code) {
-        "connected" -> Said(getString(R.string.phase_connected), server)
+        "connected" -> Said(getString(R.string.phase_connected), listOfNotNull(server, e.values["instead"]?.let { getString(R.string.event_instead, title(it)) }).joinToString("\n"))
+        "quic-slow" -> Said(getString(R.string.event_quic_slow), server + "\n" + getString(R.string.event_quic_slow_more))
+        "quic-blocked" -> Said(getString(R.string.event_quic_blocked), server + "\n" + getString(R.string.event_quic_blocked_more))
+        "quic-works" -> Said(getString(R.string.event_quic_works), server)
         "failed" -> Said(getString(R.string.event_failed), server + "\n" + say(Problem(e.values["problem"].orEmpty())).title)
         "silent" -> Said(getString(R.string.event_silent), server)
         "moved" -> Said(getString(R.string.event_moved))

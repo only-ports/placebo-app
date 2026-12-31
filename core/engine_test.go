@@ -87,6 +87,8 @@ func TestProtocols(t *testing.T) {
 			}
 			if s := e.Status(); s.In < 3<<20 || s.Out < 3<<20 || len(s.Sites) != 3 || s.Sites[0] != (Site{Name: "call.example.com"}) {
 				t.Errorf("%+v", s)
+			} else if path := map[string]string{"placebo": "HTTP/", "vless": "VLESS", "xhttp": "XHTTP", "amneziawg": "AmneziaWG"}[name]; len(s.Paths) == 0 || !strings.HasPrefix(s.Paths[0].Name, path) || s.Paths[0].Over == "" {
+				t.Errorf("not by %s: %+v", path, s.Paths)
 			}
 			e.Network(true) // the same servers, another network
 			if err := p.echo("site.example.com", 443, 1<<20); err != nil {
@@ -123,6 +125,9 @@ func TestGoesOnWhenBlocked(t *testing.T) {
 		}
 	}()
 	e.waitFor(t, "the next one", on("b"))
+	if last := e.Journal()[0]; last.Code != "connected" || last.Values["instead"] != "a" {
+		t.Errorf("the journal does not tell that it is a spare: %+v", last)
+	}
 	if err := p.echo("site.example.com", 443, 1<<20); err != nil {
 		t.Error(err)
 	}

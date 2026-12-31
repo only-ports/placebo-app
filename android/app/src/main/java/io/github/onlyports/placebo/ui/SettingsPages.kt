@@ -235,7 +235,8 @@ fun Journal(sites: List<Site>?, events: List<Event>?, onBack: () -> Unit) {
                 val (icon, tint) = when (e.code) {
                     "connected" -> R.drawable.check to colors.good
                     "failed" -> R.drawable.close to colors.danger
-                    "silent" -> R.drawable.warning to colors.warning
+                    "silent", "quic-slow", "quic-blocked" -> R.drawable.warning to colors.warning
+                    "quic-works" -> R.drawable.pulse to colors.good
                     "no-network" -> R.drawable.no_network to colors.warning
                     else -> R.drawable.phone to colors.text2
                 }
