@@ -29,7 +29,6 @@ import (
 	"github.com/amnezia-vpn/amneziawg-go/v3/conn"
 	"github.com/amnezia-vpn/amneziawg-go/v3/device"
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
-	_ "github.com/xtls/xray-core/app/proxyman/inbound"
 	xray "github.com/xtls/xray-core/core"
 	"github.com/xtls/xray-core/infra/conf/serial"
 	"golang.org/x/crypto/curve25519"
