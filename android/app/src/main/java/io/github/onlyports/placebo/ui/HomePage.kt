@@ -5,11 +5,14 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,6 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -128,6 +134,37 @@ private fun Servers(kept: Kept, status: Status, checks: Checks, onGo: (Place) ->
         IconButton(R.drawable.plus, stringResource(R.string.add)) { onGo(Place.Add) }
     }) {
         Rows(kept.servers, { it.id }) { ServerRow(it, it.id == kept.chosen, status.phase == Phase.Connected && status.server == it.id, checks[it], onGo) }
+        Unfold(kept.deleted.ifEmpty { null }) { Deleted(it) }
+    }
+}
+
+/** Servers that were deleted here, while others still tell about them. */
+@Composable
+private fun Deleted(servers: List<Server>) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.background(colors.page)) {
+        Line()
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { isOpen = !isOpen }.heightIn(min = 48.dp).padding(horizontal = edge),
+            Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+        ) {
+            Icon(R.drawable.trash, color = colors.text3, size = 18.dp)
+            Row(Modifier.weight(1f), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                Text(stringResource(R.string.deleted), Modifier.weight(1f, fill = false), Type.small, colors.text2)
+                Count(servers.size)
+            }
+            Arrow(isOpen)
+        }
+        Unfold(isOpen) {
+            Column {
+                Line()
+                Rows(servers, { it.id }) { server ->
+                    ListRow(server.title, start = { ProtocolMark(server.protocol) }, back = colors.page, below = { Address(server.address) }) {
+                        IconButton(R.drawable.undo, stringResource(R.string.bring_back, server.title), Modifier.offset(12.dp)) { Store.back(server.id) }
+                    }
+                }
+            }
+        }
     }
 }
 

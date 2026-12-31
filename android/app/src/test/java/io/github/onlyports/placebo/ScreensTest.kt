@@ -97,6 +97,7 @@ class ScreensTest(private val name: String, private val page: @Composable () -> 
             "checked" to home(
                 Status(), null, kept, servers[0] to Checked.Works(48, "HTTP/3"), servers[1] to Checked.Fails(Problem("certificate-wrong")), servers[2] to Checked.Running,
             ),
+            "deleted" to home(Status(), null, kept.copy(servers = servers.take(1), deleted = servers.drop(1))),
             "add" to { AddPage(Problem("link-damaged"), { _, _ -> true }, {}) {} },
             "scan" to { Finder(true, false, Problem("link-unknown"), {}, {}) {} },
             "no-camera" to { Finder(false, true, null, {}, {}) {} },

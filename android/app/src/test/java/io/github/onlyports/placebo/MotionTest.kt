@@ -47,7 +47,7 @@ import org.robolectric.annotation.GraphicsMode
 private val kept = Kept(listOf(Server("a", "Warsaw Placebo", "placebo", "203.0.113.10:8443", ""), Server("b", "Warsaw VLESS", "vless", "203.0.113.10:443", "")), "a", sites = listOf("example.com", "example.org", "org"))
 
 @Composable
-private fun Home(status: Status) = HomePage(kept, status, null, Checks(rememberCoroutineScope()), Pace(), {}, { _, _ -> true }) {}
+private fun Home(status: Status, now: Kept = kept) = HomePage(now, status, null, Checks(rememberCoroutineScope()), Pace(), {}, { _, _ -> true }) {}
 
 /** Draws what moves, picture by picture. They are in build/screens/moves, for people to look at. */
 @RunWith(RobolectricTestRunner::class)
@@ -106,6 +106,7 @@ class MotionTest {
             Triple("settings", listOf("Explain"), { SettingsPage(kept, {}) {} }),
             Triple("sites", listOf("Explain"), { SitesPage(kept.copy(sites = emptyList())) {} }),
             Triple("server", listOf("Rename", "The server does not know this access"), { ServerPage(kept, kept.servers[0], Checks(rememberCoroutineScope()).also { it[kept.servers[0]] = Checked.Fails(failed) }) {} }),
+            Triple("deleted", listOf("Deleted"), { Home(Status(), kept.copy(servers = kept.servers.take(1), deleted = kept.servers.drop(1))) }),
             Triple("waiting", listOf("The server does not know this access"), { Home(Status(phase = Phase.Waiting, problem = failed)) }),
             Triple("licenses", listOf("The icons"), { Licenses(listOf("The app\n\nA text", "The icons\n\nPermission to use, copy, modify, and/or distribute", "The fonts\n\nA text")) {} }),
         )

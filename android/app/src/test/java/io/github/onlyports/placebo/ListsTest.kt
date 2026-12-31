@@ -55,6 +55,28 @@ class ListsTest {
     }
 
     @Test
+    fun aDeletedServerComesBackAsItIsNow() {
+        val both = list(entry("one", "old"), entry("two", "b"))
+        var k = first.take(both)
+        val gone = k.servers.last()
+        k = k.without(gone.id)
+        assertEquals(listOf(gone), k.deleted)
+        k = k.take(list(entry("one", "old"), entry("two", "port 2")))
+        assertEquals("one=old, Other=other", k.shown())
+        k = k.back(gone.id)
+        assertEquals("one=old, Other=other, two=port 2", k.shown())
+        assertTrue(k.deleted.isEmpty())
+        assertEquals("it stays", k, k.take(list(entry("one", "old"), entry("two", "port 2"))))
+
+        // An older version remembered only which one it was.
+        k = k.without(gone.id).copy(deleted = emptyList()).take(both)
+        assertEquals(listOf("two"), k.deleted.map { it.title })
+        assertEquals("what is not there any more can not come back", 0, k.take(list(entry("one", "old"))).deleted.size)
+        assertEquals("nobody tells about it any more", 0, k.without("a").deleted.size)
+        assertEquals("another server changes nothing", k.deleted, k.without("z").deleted)
+    }
+
+    @Test
     fun aListIsAskedForInTime() {
         val minute = 60_000L
         val s = Schedule()

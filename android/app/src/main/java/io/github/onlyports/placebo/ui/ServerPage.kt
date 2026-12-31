@@ -98,7 +98,7 @@ fun ServerPage(kept: Kept, server: Server?, checks: Checks, onBack: () -> Unit) 
         }
     }
     if (isAsking) {
-        Ask(stringResource(R.string.delete_title, server.title), stringResource(if (server.list.isEmpty()) R.string.delete_about else R.string.delete_listed), stringResource(R.string.delete), {
+        Ask(stringResource(R.string.delete_title, server.title), stringResource(if (server.list.isNotEmpty() && kept.servers.count { it.list == server.list } > 1) R.string.delete_listed else R.string.delete_about), stringResource(R.string.delete), {
             isAsking = false
             Store.remove(server.id)
         }) { isAsking = false }

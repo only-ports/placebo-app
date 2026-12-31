@@ -55,7 +55,9 @@
     <string name="delete">Delete</string>
     <string name="delete_title">Delete %1$s?</string>
     <string name="delete_about">To add it again you need the link or the file</string>
-    <string name="delete_listed">It does not come back with the next update. To add it again you need the link or the file</string>
+    <string name="delete_listed">You can bring it back at the end of the list of servers</string>
+    <string name="deleted">Deleted</string>
+    <string name="bring_back">Bring %1$s back</string>
     <string name="goes_on">Spare servers</string>
     <string name="goes_on_about">When the chosen server does not answer, the app takes the next one from the list</string>
     <string name="always">Autostart</string>

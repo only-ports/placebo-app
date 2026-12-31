@@ -12,7 +12,7 @@ class Listed(val id: String, val title: String, val until: String, val phone: In
 /**
  * @param phone whose files of AmneziaWG we have, 0 when it is not known
  * @param at when the list has come, in milliseconds
- * @param unwanted entries that were deleted by hand and do not come back
+ * @param unwanted entries that were deleted by hand and come back only when somebody wants it
  */
 data class Known(val until: String, val phone: Int, val at: Long, val unwanted: Set<String> = emptySet())
 
@@ -37,14 +37,20 @@ fun Kept.with(l: Listed, carrier: String, now: Long, newId: () -> String = { UUI
     }
     val ids = l.entries.map { it.id }.toSet()
     next.removeAll { it.list == l.id && it.entry !in ids }
+    // The deleted ones are kept up to date too, so that they work as soon as they are back.
+    val away = l.entries.filter { e -> e.id in unwanted && next.none { it.list == l.id && it.entry == e.id } }.map { e ->
+        val old = deleted.find { it.list == l.id && it.entry == e.id }
+        Server(old?.id ?: newId(), if (old?.isNamed == true) old.title else e.found.title, e.found.protocol, e.found.address, e.found.text, l.id, e.id, old?.isNamed == true)
+    }
     return copy(
         servers = next,
+        deleted = deleted.filter { it.list != l.id } + away,
         chosen = if (next.any { it.id == chosen }) chosen else (next.find { it.list == l.id } ?: next.firstOrNull())?.id.orEmpty(),
         lists = lists + (l.id to Known(l.until, l.phone, now, unwanted)),
     )
 }
 
-/** Deletes a server. When it belongs to a list, the next one does not bring it back. */
+/** Deletes a server. When it belongs to a list, the next one does not bring it back, but a person can. */
 fun Kept.without(id: String): Kept {
     val gone = servers.find { it.id == id } ?: return this
     val left = servers.filter { it.id != id }
@@ -52,6 +58,7 @@ fun Kept.without(id: String): Kept {
     return copy(
         servers = left,
         chosen = if (chosen == id) left.firstOrNull()?.id.orEmpty() else chosen,
+        deleted = if (left.any { it.list == gone.list } && known != null) deleted + gone else deleted.filter { known == null || it.list != gone.list },
         lists = when {
             known == null -> lists
             left.none { it.list == gone.list } -> lists - gone.list // nobody is left to ask
@@ -60,7 +67,13 @@ fun Kept.without(id: String): Kept {
     )
 }
 
-/** Somebody adds a deleted server by hand. */
+/** Brings a deleted server back. */
+fun Kept.back(id: String): Kept {
+    val server = deleted.find { it.id == id } ?: return this
+    return copy(servers = servers + server, deleted = deleted - server).wantAgain(server)
+}
+
+/** The next list may change a server again. */
 fun Kept.wantAgain(s: Server): Kept {
     val known = lists[s.list] ?: return this
     return copy(lists = lists + (s.list to known.copy(unwanted = known.unwanted - s.entry)))

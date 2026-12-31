@@ -40,6 +40,8 @@ data class Kept(
     val look: Look = Look.System,
     /** What is known about the lists of the servers, by their ids. */
     val lists: Map<String, Known> = emptyMap(),
+    /** Servers of the lists that were deleted by hand. */
+    val deleted: List<Server> = emptyList(),
 )
 
 /** Keeps the choices in the private folder of the app. It is left out of backups, because it holds secrets. */
@@ -81,6 +83,7 @@ object Store {
         change { kept ->
             var next = kept
             for (f in found) {
+                next.deleted.find { it.text == f.text }?.let { next = next.back(it.id) }
                 val old = next.servers.find { it.text == f.text }?.also { s -> next = next.wantAgain(s) }
                 val server = old ?: Server(UUID.randomUUID().toString(), f.title.ifBlank { title }, f.protocol, f.address, f.text)
                 ids += server.id
@@ -94,13 +97,21 @@ object Store {
 
     fun remove(id: String) = change { it.without(id) }
 
+    fun back(id: String) = change { it.back(id) }
+
+    private fun servers(a: JSONArray) = a.objects().map {
+        Server(
+            it.getString("id"), it.getString("title"), it.getString("protocol"), it.getString("address"), it.getString("text"),
+            it.optString("list"), it.optString("entry"), it.optBoolean("isNamed"),
+        )
+    }
+
+    private fun write(servers: List<Server>) = JSONArray(
+        servers.map { JSONObject().put("id", it.id).put("title", it.title).put("protocol", it.protocol).put("address", it.address).put("text", it.text).put("list", it.list).put("entry", it.entry).put("isNamed", it.isNamed) },
+    )
+
     private fun read(o: JSONObject) = Kept(
-        o.getJSONArray("servers").objects().map {
-            Server(
-                it.getString("id"), it.getString("title"), it.getString("protocol"), it.getString("address"), it.getString("text"),
-                it.optString("list"), it.optString("entry"), it.optBoolean("isNamed"),
-            )
-        },
+        servers(o.getJSONArray("servers")),
         o.getString("chosen"), o.getBoolean("goesOn"), o.getJSONArray("sites").strings(), o.getJSONArray("apps").strings().toSet(),
         Look.valueOf(o.getString("look")),
         o.optJSONObject("lists")?.let { all ->
@@ -108,10 +119,11 @@ object Store {
                 all.getJSONObject(id).let { Known(it.getString("until"), it.getInt("phone"), it.getLong("at"), it.getJSONArray("unwanted").strings().toSet()) }
             }
         }.orEmpty(),
+        o.optJSONArray("deleted")?.let(::servers).orEmpty(),
     )
 
     private fun write(k: Kept) = JSONObject()
-        .put("servers", JSONArray(k.servers.map { JSONObject().put("id", it.id).put("title", it.title).put("protocol", it.protocol).put("address", it.address).put("text", it.text).put("list", it.list).put("entry", it.entry).put("isNamed", it.isNamed) }))
+        .put("servers", write(k.servers)).put("deleted", write(k.deleted))
         .put("chosen", k.chosen).put("goesOn", k.goesOn).put("sites", JSONArray(k.sites)).put("apps", JSONArray(k.apps)).put("look", k.look.name)
         .put("lists", JSONObject().also { all -> for ((id, l) in k.lists) all.put(id, JSONObject().put("until", l.until).put("phone", l.phone).put("at", l.at).put("unwanted", JSONArray(l.unwanted))) })
 }
