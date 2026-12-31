@@ -37,6 +37,8 @@ import io.github.onlyports.placebo.ui.Text
 import io.github.onlyports.placebo.ui.Theme
 import io.github.onlyports.placebo.ui.Turn
 import io.github.onlyports.placebo.ui.Unfold
+import kotlin.math.abs
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,6 +98,25 @@ class MotionTest {
         film("gone") { now = kept.copy(sites = listOf("example.com", "org")) }
         film("added") { now = kept.copy(sites = listOf("a.example.com", "example.com", "org")) }
         screen.onNodeWithText("example.org").assertDoesNotExist()
+    }
+
+    /** The name of a group may only glide while the group opens and closes. */
+    @Test
+    fun groups() {
+        val servers = listOf("Placebo" to "placebo", "VLESS" to "vless").mapIndexed { i, (title, protocol) -> Server("$i", "Oslo $title", protocol, "203.0.113.10:443", "", "x", "a/$i/oslo") }
+        screen.setContent { Theme(Look.Light) { Home(Status(), kept.copy(servers = kept.servers.take(1) + servers)) } }
+        val name = screen.onNodeWithText("Oslo", useUnmergedTree = true)
+        fun top() = name.fetchSemanticsNode().positionInRoot.y
+        for (step in listOf("open", "close")) {
+            screen.mainClock.autoAdvance = false
+            name.performClick()
+            val tops = List(30) { screen.mainClock.advanceTimeByFrame(); top() }
+            val steps = tops.zipWithNext { a, b -> b - a }
+            assertTrue("$step: $tops", steps.takeLast(3).all { it == 0f } && steps.all { abs(it) <= 5f } && (steps.all { it >= 0 } || steps.all { it <= 0 }))
+            assertTrue("$step ends with a jump: $tops", abs(steps.last { it != 0f }) <= 1f)
+            screen.mainClock.autoAdvance = true
+            screen.waitForIdle()
+        }
     }
 
     /** Everything that is folded at first. */

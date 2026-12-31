@@ -39,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.onlyports.placebo.R
 import io.github.onlyports.placebo.Said
@@ -110,7 +111,7 @@ fun Section(title: String, icon: Int, count: Int? = null, info: String? = null, 
     }
 }
 
-/** A line of a list: a picture, what it is, something about it below and something at the end. */
+/** A line of a list: a picture, what it is, something about it below and something at the end. What folds has its distance inside. */
 @Composable
 fun ListRow(
     title: String,
@@ -118,6 +119,8 @@ fun ListRow(
     start: (@Composable () -> Unit)? = null,
     info: String? = null,
     below: (@Composable () -> Unit)? = null,
+    folding: (@Composable () -> Unit)? = null,
+    least: Dp = 60.dp,
     back: Color = colors.block,
     onClick: (() -> Unit)? = null,
     end: @Composable RowScope.() -> Unit = {},
@@ -125,14 +128,15 @@ fun ListRow(
     val source = remember { MutableInteractionSource() }
     var isTold by remember { mutableStateOf(false) }
     Column(Modifier.background(pressed(source, back, colors.press)).then(if (onClick != null) modifier.clickable(source, null, role = Role.Button, onClick = onClick) else modifier)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = edge, vertical = 11.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = least).padding(horizontal = edge, vertical = 11.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             start?.invoke()
-            Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f)) {
                 Row(Modifier, Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
                     Text(title, Modifier.weight(1f, fill = false), Type.strong, maxLines = 3)
                     if (info != null) Info(isTold) { isTold = it }
                 }
-                below?.invoke()
+                if (below != null) Column(Modifier.padding(top = 4.dp)) { below() }
+                folding?.invoke()
             }
             end()
         }

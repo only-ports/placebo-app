@@ -33,6 +33,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -191,11 +192,13 @@ private fun GroupRow(group: Group, chosen: String, used: String, checks: Checks,
             group.title,
             Modifier.drawBehind { drawRect(accent, size = Size(3.dp.toPx(), size.height), alpha = lit) },
             start = { Ticked(if (mine != null) 1f else 0f, back) { Mark(R.drawable.nodes) } },
+            // As high as with the line that folds, so only the name glides.
+            least = with(LocalDensity.current) { Type.strong.lineHeight.toDp() } + 50.dp,
             back = back,
             onClick = { isOpen = !isOpen },
-            below = {
+            folding = {
                 Unfold(!isOpen) {
-                    Row(Modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                    Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
                         if (mine != null) {
                             ProtocolMark(mine.protocol, isSmall = true)
                             Text(group.label(mine), style = Type.small, color = colors.text2)
@@ -253,7 +256,9 @@ private fun ServerRow(server: Server, title: String, isChosen: Boolean, isUsed: 
                     if (it is Checked.Works) Chip(stringResource(R.string.took, it.took), tone = Tone.Good, isData = true) else Spinner(size = 16.dp)
                 }
             }
-            Unfold((checked as? Checked.Fails)?.problem) { Text(context.say(it).title, style = Type.small, color = colors.danger) }
+        },
+        folding = {
+            Unfold((checked as? Checked.Fails)?.problem) { Text(context.say(it).title, Modifier.padding(top = 4.dp), style = Type.small, color = colors.danger) }
         },
     ) {
         if (isUsed) UsedDot()
