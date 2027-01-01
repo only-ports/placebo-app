@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/netip"
 	"os"
 	"os/exec"
 	"runtime/pprof"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -86,4 +89,81 @@ func TestServeDevice(t *testing.T) {
 	}
 	_ = os.WriteFile("/tmp/link", []byte(map[string]func(testing.TB) string{"": placeboServer, "amneziawg": amneziaServer, "vless": func(t testing.TB) string { return vlessServer(t, false) }}[os.Getenv("KIND")](t)), 0o600)
 	time.Sleep(time.Minute)
+}
+
+// The other side of service/try.sh: servers of every protocol, the DNS server and a site of the network where the
+// computer is, and its router, which counts every packet that should have gone into the tunnel.
+func TestServeWorld(t *testing.T) {
+	folder := os.Getenv("PLACEBO_WORLD")
+	if folder == "" {
+		t.Skip("only for service/try.sh")
+	}
+	for name, server := range map[string]func(testing.TB) string{"placebo": placeboServer, "amneziawg": amneziaServer,
+		"vless": func(t testing.TB) string { return vlessServer(t, false) }, "xhttp": func(t testing.TB) string { return vlessServer(t, true) }} {
+		link := strings.ReplaceAll(server(t), here, "server.example.com")
+		if err := os.WriteFile(folder+"/"+name, []byte(link), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	site := must[net.Listener](t)(net.Listen("tcp", here+":80"))
+	go func() {
+		_ = http.Serve(site, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "past ", r.RemoteAddr) }))
+	}()
+	names := must[net.PacketConn](t)(net.ListenPacket("udp", here+":53"))
+	var asked, leaked strings.Builder
+	var mu sync.Mutex
+	tell := func(b *strings.Builder, file string, what ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		fmt.Fprintln(b, what...)
+		_ = os.WriteFile(folder+"/"+file, []byte(b.String()), 0o644)
+	}
+	go func() {
+		b := make([]byte, 2000)
+		for {
+			n, from, err := names.ReadFrom(b)
+			if err != nil {
+				return
+			}
+			var m dnsmessage.Message
+			if m.Unpack(b[:n]) != nil {
+				continue
+			}
+			q := m.Questions[0]
+			tell(&asked, "asked", q.Name)
+			m.Response, m.Additionals = true, nil
+			if q.Type == dnsmessage.TypeA {
+				m.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: q.Name, Type: q.Type, Class: q.Class, TTL: 60},
+					Body: &dnsmessage.AResource{A: netip.MustParseAddr(here).As4()}}}
+			}
+			out, _ := m.Pack()
+			_, _ = names.WriteTo(out, from)
+		}
+	}()
+	const everyKind = unix.ETH_P_ALL<<8 | unix.ETH_P_ALL>>8
+	fd := must[int](t)(unix.Socket(unix.AF_PACKET, unix.SOCK_DGRAM, everyKind))
+	go func() {
+		b := make([]byte, 2000)
+		for {
+			n, from, err := unix.Recvfrom(fd, b, 0)
+			if err != nil {
+				return
+			}
+			if link, ok := from.(*unix.SockaddrLinklayer); !ok || link.Pkttype != unix.PACKET_HOST || n < 40 || link.Ifindex == 1 {
+				continue
+			}
+			to, _ := netip.AddrFromSlice(b[16:20])
+			if b[0]>>4 == 6 {
+				to, _ = netip.AddrFromSlice(b[24:40])
+			} else if b[0]>>4 != 4 {
+				continue
+			}
+			if own, _ := net.InterfaceAddrs(); !slices.ContainsFunc(own, func(a net.Addr) bool { return strings.HasPrefix(a.String(), to.String()+"/") }) {
+				tell(&leaked, "leaked", to, b[9])
+			}
+		}
+	}()
+	tell(&leaked, "leaked", "nothing else may follow")
+	_ = os.WriteFile(folder+"/ready", nil, 0o644)
+	select {}
 }

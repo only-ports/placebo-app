@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,7 +134,7 @@ func TestGoesOnWhenBlocked(t *testing.T) {
 		t.Error(err)
 	}
 	// Another change of the settings must not bring back the blocked one, another network does.
-	if err := e.Set(Settings{Servers: e.settings.Servers, Chosen: "a", GoesOn: true, Direct: []string{"example.net"}}); err != nil {
+	if err := e.Set(Settings{Servers: e.settings.Servers, Chosen: "a", GoesOn: true, Sites: []string{"example.net"}}); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(700 * time.Millisecond)
@@ -200,7 +202,7 @@ func TestStaysWithoutGoingOn(t *testing.T) {
 }
 
 func TestDirectSites(t *testing.T) {
-	e := quick(t, Settings{Direct: []string{"https://near.example/page", "*.zone"}})
+	e := quick(t, Settings{Sites: []string{"https://near.example/page", "*.zone"}})
 	sites, _ := internet(t)
 	asked := make(chan string, 10)
 	e.tunnel.near = func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -218,6 +220,65 @@ func TestDirectSites(t *testing.T) {
 	}
 	if s := e.Status().Sites[0]; !s.Direct || s.Name != "any.zone" {
 		t.Error(s)
+	}
+}
+
+func TestOnlySites(t *testing.T) {
+	e := quick(t, Settings{Servers: []Server{{"a", placeboServer(t)}}, Chosen: "a", Sites: []string{"far.example", "203.0.113.0/24"}, IsOnly: true})
+	sites, _ := internet(t)
+	e.tunnel.near = func(ctx context.Context, network, address string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, sites)
+	}
+	p := newPhone(t, e)
+	e.waitFor(t, "connected", on("a"))
+	for name, want := range map[string]bool{"www.far.example": false, "other.example": true} {
+		if err := p.echo(name, 443, 1000); err != nil {
+			t.Error(name, err)
+		}
+		if s := e.Status().Sites[0]; s.Name != name || s.Direct != want {
+			t.Error(s)
+		}
+	}
+	for address, want := range map[string]bool{"203.0.113.7:80": false, "198.51.100.7:80": true, "192.168.1.1:80": true} {
+		if _, isDirect, err := e.tunnel.where(netip.MustParseAddrPort(address)); isDirect != want || err != nil {
+			t.Error(address, isDirect, err)
+		}
+	}
+}
+
+// An application that is kept out of the tunnel binds to its interface all the same.
+func TestGuard(t *testing.T) {
+	e := quick(t, Settings{IsOnly: true})
+	sites, _ := internet(t)
+	var opened atomic.Int32
+	e.tunnel.near = func(ctx context.Context, network, address string) (net.Conn, error) {
+		opened.Add(1)
+		return (&net.Dialer{}).DialContext(ctx, network, sites)
+	}
+	p := newPhone(t, e)
+	seen := make(chan Conversation, 10)
+	e.SetGuard(func(c Conversation) bool { seen <- c; return false })
+	if err := p.echo("site.example", 443, 10); err == nil {
+		t.Error("it has got through")
+	}
+	if c := <-seen; c.Protocol != 6 || c.To.Port() != 443 || !c.From.IsValid() || c.From.Port() == 0 {
+		t.Error(c)
+	}
+	u, err := p.dial("udp", "198.51.100.7:3478")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer u.Close()
+	_, _ = u.Write([]byte("hi"))
+	if c := <-seen; c.Protocol != 17 || c.To.String() != "198.51.100.7:3478" {
+		t.Error(c)
+	}
+	if opened.Load() != 0 {
+		t.Error("something has left the device")
+	}
+	e.SetGuard(nil)
+	if err := p.echo("site.example", 443, 10); err != nil {
+		t.Error(err)
 	}
 }
 

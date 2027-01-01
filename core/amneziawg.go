@@ -2,7 +2,6 @@ package core
 
 import (
 	"bufio"
-	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -50,8 +49,9 @@ var (
 	amneziaParameters = []string{"jc", "jmin", "jmax", "s1", "s2", "s3", "s4", "h1", "h2", "h3", "h4", "i1", "i2", "i3", "i4", "i5",
 		"content_padding_addition", "rekey_after_time", "rekey_timeout", "reject_after_time", "keepalive_timeout",
 		"max_handshake_attempts", "random_trailers", "disable_cookies"}
-	// These are about the machine and not about the tunnel.
-	ignoredParameters = []string{"listen_port", "table", "pre_up", "post_up", "pre_down", "post_down", "save_config", "fw_mark"}
+	// These are about the machine and not about the tunnel. The window reads the lists of applications by itself.
+	ignoredParameters = []string{"listen_port", "table", "pre_up", "post_up", "pre_down", "post_down", "save_config", "fw_mark",
+		"included_applications", "excluded_applications"}
 )
 
 func parseAmneziaWG(text string) (config, error) {
@@ -167,16 +167,15 @@ func (c amneziaConfig) open() (way, error) {
 	host, port, _ := net.SplitHostPort(c.endpoint)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	best, err := findOutside(ctx, host)
 	if err != nil {
 		return nil, err
 	}
-	best := slices.MinFunc(ips, func(a, b netip.Addr) int { return cmp.Compare(b2i(a.Unmap().Is6()), b2i(b.Unmap().Is6())) }).Unmap()
 	n, err := newInnerNet(c)
 	if err != nil {
 		return nil, err
 	}
-	n.device = device.NewDevice(n, conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
+	n.device = device.NewDevice(n, newBind(), device.NewLogger(device.LogLevelSilent, ""))
 	err = n.device.IpcSet(c.device + "endpoint=" + net.JoinHostPort(best.String(), port) + "\n")
 	if err == nil {
 		err = n.device.Up()

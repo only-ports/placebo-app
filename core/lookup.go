@@ -15,10 +15,11 @@ const (
 	nextDNS     = 700 * time.Millisecond // another DNS server is asked too when the first is slow
 )
 
-// lookup finds addresses of names inside of a tunnel and remembers them for a while.
+// lookup finds addresses of names inside of a tunnel, or past it, and remembers them for a while.
 type lookup struct {
-	kind    string // ip4 or ip6
-	servers []*net.Resolver
+	kind      string // ip4 or ip6
+	servers   []*net.Resolver
+	isOutside bool
 
 	mu      sync.Mutex
 	answers map[string]remembered
@@ -76,6 +77,10 @@ func (l *lookup) ask(ctx context.Context, name string) (netip.Addr, error) {
 			ips, err := server.LookupNetIP(ctx, l.kind, name+".")
 			if err != nil {
 				answers <- answer{err: err}
+				return
+			}
+			if l.isOutside && fakeNet.Contains(ips[0].Unmap()) { // a server on this computer has asked us
+				answers <- answer{err: errors.New("the DNS server is inside of the tunnel")}
 				return
 			}
 			answers <- answer{ip: ips[0].Unmap()}

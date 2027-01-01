@@ -42,7 +42,10 @@ const (
 	recentSites = 40
 )
 
-var errStale = errors.New("an address of a site that is not known any more")
+var (
+	errStale   = errors.New("an address of a site that is not known any more")
+	errForeign = errors.New("the application is kept out of the tunnel")
+)
 
 // tunnel ends the TCP and UDP of a whole device and sends them through a server or past it.
 type tunnel struct {
@@ -54,8 +57,11 @@ type tunnel struct {
 	in, out         atomic.Int64 // bytes through servers
 	lastIn, lastOut atomic.Int64 // unix nanoseconds
 
+	guard atomic.Pointer[func(Conversation) bool]
+
 	mu     sync.Mutex
-	direct siteSet
+	chosen siteSet
+	isOnly bool // the chosen sites go through servers and the others do not
 	recent []Site
 	place  context.Context // ends when the device moves to another network
 	leave  context.CancelFunc
@@ -73,16 +79,32 @@ func Interface() map[string]any {
 	return map[string]any{"mtu": tunnelMTU, "dns": dnsServer.String(), "addresses": []string{ownFour.String(), ownSix.String()}}
 }
 
-func newTunnel(server func(context.Context) (way, error), direct siteSet) *tunnel {
-	t := &tunnel{names: newNameTable(), server: server, near: (&net.Dialer{}).DialContext, direct: direct, flows: map[*flow]bool{}}
+func newTunnel(server func(context.Context) (way, error)) *tunnel {
+	t := &tunnel{names: newNameTable(), server: server, near: dialOutside, flows: map[*flow]bool{}}
 	t.place, t.leave = context.WithCancel(context.Background())
 	return t
 }
 
-func (t *tunnel) setDirect(set siteSet) {
+func (t *tunnel) choose(set siteSet, isOnly bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.direct = set
+	t.chosen, t.isOnly = set, isOnly
+}
+
+// Conversation is a connection of an application, or what stands for one over UDP.
+type Conversation struct {
+	Protocol int // number of IP: 6 is TCP, 17 is UDP
+	From, To netip.AddrPort
+}
+
+// mayEnter asks the guard, which may take a moment.
+func (t *tunnel) mayEnter(protocol tcpip.TransportProtocolNumber, id stack.TransportEndpointID) bool {
+	guard := t.guard.Load()
+	if guard == nil || *guard == nil {
+		return true
+	}
+	from, _ := netip.AddrFromSlice(id.RemoteAddress.AsSlice())
+	return (*guard)(Conversation{int(protocol), netip.AddrPortFrom(from.Unmap(), id.RemotePort), endpoint(id)})
 }
 
 // moved cuts everything that goes past the tunnel from the old network. An application behind the tunnel does not see
@@ -161,7 +183,7 @@ func (t *tunnel) where(to netip.AddrPort) (address string, isDirect bool, err er
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	isDirect = isDirect || t.direct.has(host)
+	isDirect = isDirect || t.chosen.has(host) != t.isOnly
 	t.note(Site{host, isDirect})
 	return net.JoinHostPort(host, strconv.Itoa(int(to.Port()))), isDirect, nil
 }
@@ -237,6 +259,10 @@ func (t *tunnel) tcp(ctx context.Context, r *tcp.ForwarderRequest) {
 		} else if c, _ := accept(ctx, r); c != nil {
 			t.serveDNS(ctx, c)
 		}
+		return
+	}
+	if !t.mayEnter(tcp.ProtocolNumber, r.ID()) {
+		r.Complete(true)
 		return
 	}
 	address, isDirect, err := t.where(to)
@@ -384,7 +410,7 @@ func (t *tunnel) udp(ctx context.Context, r *udp.ForwarderRequest) bool {
 	if to.Port() == 53 {
 		go t.datagramDNS(ctx, c)
 	} else {
-		go t.relay(ctx, c, to)
+		go t.relay(ctx, c, to, r.ID())
 	}
 	return true
 }
@@ -408,7 +434,7 @@ func (t *tunnel) datagramDNS(ctx context.Context, c net.Conn) {
 }
 
 // relay serves one flow. While it lasts, the packets of the application come here and do not start another one.
-func (t *tunnel) relay(ctx context.Context, c net.Conn, to netip.AddrPort) {
+func (t *tunnel) relay(ctx context.Context, c net.Conn, to netip.AddrPort, id stack.TransportEndpointID) {
 	defer c.Close()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -417,7 +443,12 @@ func (t *tunnel) relay(ctx context.Context, c net.Conn, to netip.AddrPort) {
 	t.admit(f)
 	defer t.forget(f)
 
-	address, isDirect, err := t.where(to)
+	var address string
+	var isDirect bool
+	err := errForeign
+	if t.mayEnter(udp.ProtocolNumber, id) {
+		address, isDirect, err = t.where(to)
+	}
 	pause := refused
 	switch {
 	case err != nil:

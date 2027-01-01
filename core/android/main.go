@@ -14,16 +14,41 @@ static inline jbyteArray new_bytes(JNIEnv *env, const void *data, int size) {
 	if (a != NULL) (*env)->SetByteArrayRegion(env, a, 0, size, data);
 	return a;
 }
+static inline jsize size_of(JNIEnv *env, jbyteArray a) { return (*env)->GetArrayLength(env, a); }
+static inline void get_bytes(JNIEnv *env, jbyteArray a, jsize size, void *to) { (*env)->GetByteArrayRegion(env, a, 0, size, to); }
+
+static JavaVM *vm;
+static jobject owner;
+static jmethodID may_enter;
+
+static inline void remember(JNIEnv *env, jobject object) {
+	if (owner != NULL) return;
+	(*env)->GetJavaVM(env, &vm);
+	may_enter = (*env)->GetMethodID(env, (*env)->GetObjectClass(env, object), "mayEnter", "(I[BI[BI)Z");
+	owner = (*env)->NewGlobalRef(env, object);
+}
+
+// The thread belongs to Go, so Java gets to know it only for the time of the question.
+static inline int ask_may_enter(int protocol, const void *from, int from_size, int from_port, const void *to, int to_size, int to_port) {
+	JNIEnv *env;
+	int is_known = (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) == JNI_OK;
+	if (!is_known && (*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK) return 0;
+	(*env)->PushLocalFrame(env, 4);
+	jboolean may = (*env)->CallBooleanMethod(env, owner, may_enter, protocol, new_bytes(env, from, from_size), from_port, new_bytes(env, to, to_size), to_port);
+	if ((*env)->ExceptionCheck(env)) {
+		(*env)->ExceptionClear(env);
+		may = JNI_FALSE;
+	}
+	(*env)->PopLocalFrame(env, NULL);
+	if (!is_known) (*vm)->DetachCurrentThread(vm);
+	return may;
+}
 */
 import "C"
 
 import (
-	"context"
-	"encoding/json"
 	"os"
 	"runtime"
-	"sync"
-	"time"
 	"unsafe"
 
 	"github.com/only-ports/placebo-app/core"
@@ -36,23 +61,7 @@ func main() {}
 // them up, and that is battery.
 func init() { runtime.GOMAXPROCS(2) }
 
-var (
-	engine = core.NewEngine(changed)
-
-	mu      sync.Mutex
-	version int
-	news    = make(chan struct{})
-	stop    context.CancelFunc
-	stopped chan struct{}
-)
-
-func changed() {
-	mu.Lock()
-	defer mu.Unlock()
-	version++
-	close(news)
-	news = make(chan struct{})
-}
+var remote = core.NewRemote()
 
 func text(env *C.JNIEnv, s C.jstring) string {
 	c := C.get_utf(env, s)
@@ -60,112 +69,47 @@ func text(env *C.JNIEnv, s C.jstring) string {
 	return C.GoString(c)
 }
 
-// answer is JSON in UTF-8. As a string of Java it would need another encoding, and titles of links may have emoji.
-func answer(env *C.JNIEnv, v any, err error) C.jbyteArray {
-	if err != nil {
-		v = map[string]any{"problem": core.AsProblem(err)}
+// answer is called with a question and its arguments, which are JSON in UTF-8 too.
+//
+//export Java_io_github_onlyports_placebo_Core_answer
+func Java_io_github_onlyports_placebo_Core_answer(env *C.JNIEnv, _ C.jobject, method C.jstring, args C.jbyteArray) C.jbyteArray {
+	data := make([]byte, C.size_of(env, args))
+	if len(data) > 0 {
+		C.get_bytes(env, args, C.jsize(len(data)), unsafe.Pointer(&data[0]))
 	}
-	data, _ := json.Marshal(v)
-	return C.new_bytes(env, unsafe.Pointer(&data[0]), C.int(len(data)))
+	out := remote.Ask(text(env, method), data)
+	return C.new_bytes(env, unsafe.Pointer(&out[0]), C.int(len(out)))
 }
 
-//export Java_io_github_onlyports_placebo_Core_read
-func Java_io_github_onlyports_placebo_Core_read(env *C.JNIEnv, _ C.jobject, s C.jstring) C.jbyteArray {
-	found, err := core.Read(text(env, s))
-	return answer(env, map[string]any{"servers": found}, err)
-}
-
-//export Java_io_github_onlyports_placebo_Core_cleanSite
-func Java_io_github_onlyports_placebo_Core_cleanSite(env *C.JNIEnv, _ C.jobject, s C.jstring) C.jbyteArray {
-	site, err := core.CleanSite(text(env, s))
-	return answer(env, map[string]any{"site": site}, err)
-}
-
-//export Java_io_github_onlyports_placebo_Core_check
-func Java_io_github_onlyports_placebo_Core_check(env *C.JNIEnv, _ C.jobject, s C.jstring) C.jbyteArray {
-	found, err := core.Check(context.Background(), text(env, s))
-	return answer(env, found, err)
-}
-
-//export Java_io_github_onlyports_placebo_Core_list
-func Java_io_github_onlyports_placebo_Core_list(env *C.JNIEnv, _ C.jobject, id, s C.jstring, phone C.jint) C.jbyteArray {
-	list, err := engine.List(context.Background(), core.Server{ID: text(env, id), Text: text(env, s)}, int(phone))
-	return answer(env, map[string]any{"list": list}, err)
-}
-
-//export Java_io_github_onlyports_placebo_Core_set
-func Java_io_github_onlyports_placebo_Core_set(env *C.JNIEnv, _ C.jobject, s C.jstring) C.jbyteArray {
-	var settings core.Settings
-	err := json.Unmarshal([]byte(text(env, s)), &settings)
-	if err == nil {
-		err = engine.Set(settings)
+// guard tells whether the system has to be asked about every connection, which costs a little.
+//
+//export Java_io_github_onlyports_placebo_Core_guard
+func Java_io_github_onlyports_placebo_Core_guard(env *C.JNIEnv, object C.jobject, isOn C.jboolean) {
+	if isOn == 0 {
+		remote.SetGuard(nil)
+		return
 	}
-	return answer(env, struct{}{}, err)
-}
-
-//export Java_io_github_onlyports_placebo_Core_network
-func Java_io_github_onlyports_placebo_Core_network(env *C.JNIEnv, _ C.jobject) C.jbyteArray {
-	return answer(env, core.Interface(), nil)
+	C.remember(env, object)
+	remote.SetGuard(func(c core.Conversation) bool {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		from, to := c.From.Addr().AsSlice(), c.To.Addr().AsSlice()
+		return C.ask_may_enter(C.int(c.Protocol), unsafe.Pointer(&from[0]), C.int(len(from)), C.int(c.From.Port()),
+			unsafe.Pointer(&to[0]), C.int(len(to)), C.int(c.To.Port())) != 0
+	})
 }
 
 // start takes the descriptor of the tunnel for itself.
 //
 //export Java_io_github_onlyports_placebo_Core_start
 func Java_io_github_onlyports_placebo_Core_start(_ *C.JNIEnv, object C.jobject, fd C.jint) {
-	end()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	mu.Lock()
-	stop, stopped = cancel, done
-	mu.Unlock()
-	go func() {
-		defer close(done)
-		_ = engine.Serve(ctx, os.NewFile(uintptr(fd), "tunnel"))
-	}()
-}
-
-func end() {
-	mu.Lock()
-	cancel, done := stop, stopped
-	stop = nil
-	mu.Unlock()
-	if cancel != nil {
-		cancel()
-		<-done
-	}
+	remote.Start(os.NewFile(uintptr(fd), "tunnel"))
 }
 
 //export Java_io_github_onlyports_placebo_Core_stop
-func Java_io_github_onlyports_placebo_Core_stop(*C.JNIEnv, C.jobject) { end() }
+func Java_io_github_onlyports_placebo_Core_stop(*C.JNIEnv, C.jobject) { remote.Stop() }
 
 //export Java_io_github_onlyports_placebo_Core_moved
 func Java_io_github_onlyports_placebo_Core_moved(_ *C.JNIEnv, object C.jobject, isOnline C.jboolean) {
-	engine.Network(isOnline != 0)
-}
-
-// status waits until something has changed since the given version, but not longer than the given milliseconds.
-//
-//export Java_io_github_onlyports_placebo_Core_status
-func Java_io_github_onlyports_placebo_Core_status(env *C.JNIEnv, _ C.jobject, seen, wait C.jint) C.jbyteArray {
-	mu.Lock()
-	now, change := version, news
-	mu.Unlock()
-	if now == int(seen) {
-		select {
-		case <-change:
-		case <-time.After(time.Duration(wait) * time.Millisecond):
-		}
-	}
-	mu.Lock()
-	now = version
-	mu.Unlock()
-	return answer(env, struct {
-		Version int `json:"version"`
-		core.Status
-	}{now, engine.Status()}, nil)
-}
-
-//export Java_io_github_onlyports_placebo_Core_journal
-func Java_io_github_onlyports_placebo_Core_journal(env *C.JNIEnv, _ C.jobject) C.jbyteArray {
-	return answer(env, engine.Journal(), nil)
+	remote.Network(isOnline != 0)
 }

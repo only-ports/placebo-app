@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -11,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -28,7 +30,9 @@ import io.github.onlyports.placebo.ui.Checked
 import io.github.onlyports.placebo.ui.Checks
 import io.github.onlyports.placebo.ui.HomePage
 import io.github.onlyports.placebo.ui.Licenses
+import io.github.onlyports.placebo.ui.LocalDevice
 import io.github.onlyports.placebo.ui.Pace
+import io.github.onlyports.placebo.ui.Place
 import io.github.onlyports.placebo.ui.Rows
 import io.github.onlyports.placebo.ui.ServerPage
 import io.github.onlyports.placebo.ui.SettingsPage
@@ -49,13 +53,20 @@ import org.robolectric.annotation.GraphicsMode
 private val kept = Kept(listOf(Server("a", "Warsaw Placebo", "placebo", "203.0.113.10:8443", ""), Server("b", "Warsaw VLESS", "vless", "203.0.113.10:443", "")), "a", sites = listOf("example.com", "example.org", "org"))
 
 @Composable
-private fun Home(status: Status, now: Kept = kept) = HomePage(now, status, null, Checks(rememberCoroutineScope()), Pace(), {}, { _, _ -> true }) {}
+private fun Home(status: Status, now: Kept = kept) = HomePage(now, status, null, Checks(rememberCoroutineScope()), Pace(), {}, { true }, { _, _ -> }) {}
+
+@Composable
+private fun Light(page: @Composable () -> Unit) = CompositionLocalProvider(LocalDevice provides Phone(LocalContext.current)) { Theme(Look.Light) { page() } }
 
 /** Draws what moves, picture by picture. They are in build/screens/moves, for people to look at. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], application = Application::class, qualifiers = "w393dp-h700dp-160dpi")
 class MotionTest {
+    init {
+        Tunnel.now = TunnelService
+    }
+
     @get:Rule
     val screen = createAndroidComposeRule<ComponentActivity>()
 
@@ -76,7 +87,7 @@ class MotionTest {
     @Test
     fun connection() {
         var status by mutableStateOf(Status())
-        screen.setContent { Theme(Look.Light) { Home(status) } }
+        screen.setContent { Light { Home(status) } }
         film("connecting") { status = Status(phase = Phase.Connecting, server = "a") }
         film("connected", 10) { status = Status(phase = Phase.Connected, server = "a", took = 48) }
         film("waiting") { status = Status(phase = Phase.Waiting, server = "a", problem = Problem("no-answer")) }
@@ -86,7 +97,7 @@ class MotionTest {
     @Test
     fun pages() {
         val places = mutableStateListOf<Place>()
-        screen.setContent { Theme(Look.Light) { Turn(places) { if (it == null) Home(Status()) else SettingsPage(kept, {}) {} } } }
+        screen.setContent { Light { Turn(places) { if (it == null) Home(Status()) else SettingsPage(kept, {}) {} } } }
         film("forward") { places += Place.Settings }
         film("back") { places.clear() }
     }
@@ -94,7 +105,7 @@ class MotionTest {
     @Test
     fun lists() {
         var now by mutableStateOf(kept)
-        screen.setContent { Theme(Look.Light) { SitesPage(now) {} } }
+        screen.setContent { Light { SitesPage(now) {} } }
         film("gone") { now = kept.copy(sites = listOf("example.com", "org")) }
         film("added") { now = kept.copy(sites = listOf("a.example.com", "example.com", "org")) }
         screen.onNodeWithText("example.org").assertDoesNotExist()
@@ -104,7 +115,7 @@ class MotionTest {
     @Test
     fun groups() {
         val servers = listOf("Placebo" to "placebo", "VLESS" to "vless").mapIndexed { i, (title, protocol) -> Server("$i", "Oslo $title", protocol, "203.0.113.10:443", "", "x", "a/$i/oslo") }
-        screen.setContent { Theme(Look.Light) { Home(Status(), kept.copy(servers = kept.servers.take(1) + servers)) } }
+        screen.setContent { Light { Home(Status(), kept.copy(servers = kept.servers.take(1) + servers)) } }
         val name = screen.onNodeWithText("Oslo", useUnmergedTree = true)
         fun top() = name.fetchSemanticsNode().positionInRoot.y
         for (step in listOf("open", "close")) {
@@ -132,7 +143,7 @@ class MotionTest {
             Triple("licenses", listOf("The icons"), { Licenses(listOf("The app\n\nA text", "The icons\n\nPermission to use, copy, modify, and/or distribute", "The fonts\n\nA text")) {} }),
         )
         var now by mutableStateOf(pages[0])
-        screen.setContent { Theme(Look.Light) { key(now) { now.third() } } }
+        screen.setContent { Light { key(now) { now.third() } } }
         for (page in pages) {
             screen.runOnIdle { now = page }
             for (label in page.second) {
@@ -167,7 +178,7 @@ class StillTest {
         var isOpen by mutableStateOf(false)
         val places = mutableStateListOf<String>()
         screen.setContent {
-            Theme(Look.Light) {
+            Light {
                 Turn(places) { place ->
                     Column {
                         Unfold(isOpen) { Text("open") }

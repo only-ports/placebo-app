@@ -46,7 +46,10 @@ server is added. After new keys you still need the new link.
 - **Notices silence.** It checks a server when applications speak and nobody answers, because a blocked one often stays silent
   instead of closing.
 - **Shows how the traffic goes:** by HTTP/3 or HTTP/2, how fast and why.
-- **Lets some applications and sites go directly.**
+- **Lets some applications and sites go directly,** or only the chosen ones through a server. An application that is kept out can
+  not get into the tunnel by itself either (Android 10 and later).
+- **Moves its settings in one file,** with a password if you want one. It also takes servers and lists of applications and sites from
+  v2rayNG, Hiddify, WireGuard and mihomo, and the lists from Amnezia.
 - **Fits into the system:** a button for the quick settings and "Always-on VPN".
 
 **It sends nothing to us.** To see whether a server works it asks `cp.cloudflare.com` or `www.gstatic.com` through it for an
@@ -54,22 +57,32 @@ empty page, the same one that phones and browsers ask for.
 
 ## Build
 
-The app needs Android 8 or later. To build it you need Go 1.27, JDK 17 or later and the Android SDK 37 with an NDK. The library
-has to lie next to this folder, in `../placebo`.
+You need Go 1.27 and JDK 17 or later. The library has to lie next to this folder, in `../placebo`.
+
+**Android** 8 or later. It also needs the Android SDK 37 with an NDK.
 
 ```bash
-cd android
-./build-core.sh && ./licenses.sh
-./gradlew assembleRelease
+./android/build-core.sh && ./licenses.sh android
+./gradlew :android:assembleRelease
 ```
 
-There is one APK for each kind of processor in `app/build/outputs/apk/release`, without a signature. For a try on your own
-phone `./gradlew installDebug` is enough.
+There is one APK for each kind of processor in `android/app/build/outputs/apk/release`, without a signature. For a try on your
+own phone `./gradlew :android:installDebug` is enough.
+
+**Windows, macOS and Linux.** This is work in progress.
+
+```bash
+./desktop/build-service.sh && ./licenses.sh desktop
+./gradlew :desktop:run
+```
+
+The window is an ordinary program. What holds the connection is a service: it changes the network of the whole computer, so it
+needs the rights of an administrator once, when it is installed. The window asks for that with the first connection.
 
 ## Tests
 
 ```bash
-cd core && go test .
+cd core && go test ./...
 ```
 
 It plays a phone with a network stack of its own and connects it to servers of all protocols in the same program. To check
@@ -82,10 +95,11 @@ PLACEBO_SERVERS=servers.txt go test -run TestRealServers -v .
 The race detector works too, without VLESS and AmneziaWG.
 
 ```bash
-cd android && ./gradlew testDebugUnitTest
+./gradlew :shared:desktopTest :android:testDebugUnitTest :desktop:test
 ```
 
-This draws every page without a phone, in both themes and with large letters. Look at the pictures in `app/build/screens`.
+This draws every page without a phone and without a window, in both themes and with large letters. Look at the pictures in
+`android/app/build/screens` and `desktop/build/screens`.
 
 ## Where things are
 
@@ -93,13 +107,16 @@ This draws every page without a phone, in both themes and with large letters. Lo
 |---|---|
 | `core` | everything about the network, in Go, the same for every platform |
 | `core/engine.go` | which server to use and when to leave it |
-| `core/tunnel.go` | the traffic of the phone: TCP, UDP and what goes directly |
+| `core/tunnel.go` | the traffic of the device: TCP, UDP and what goes directly |
 | `core/placebo.go`, `vless.go`, `amneziawg.go` | reading links and files, connecting |
 | `core/list.go` | asking a server for everything the access includes, [the format](https://github.com/only-ports/hopium/blob/main/docs/list.md) |
-| `core/android` | the bridge to the app |
-| `android/app` | the app: the VPN service, the pages, the texts |
+| `core/android` | the bridge to the app on Android |
+| `core/service` | the service for computers |
+| `shared` | servers, settings and lists, in Kotlin for every platform |
+| `ui` | the pages in Compose, for Android and computers |
+| `android/app`, `desktop` | what only one of them has |
 
-A new language is a folder `res/values-..` with its own `strings.xml`.
+A new language is a folder `ui/src/commonMain/composeResources/values-..` with its own `strings.xml`.
 
 ## License
 

@@ -3,6 +3,7 @@ package core
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -21,6 +22,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -45,7 +47,10 @@ import (
 	"github.com/only-ports/placebo"
 )
 
-// talk plays every site: the page of the check, a slow answer, or an echo.
+// here is the address of the servers. Another one than usual is for service/try.sh, where they are in a container.
+var here = cmp.Or(os.Getenv("PLACEBO_HERE"), "127.0.0.1")
+
+// talk plays every site: the page of the check, a page of any size, a slow answer, or an echo.
 func talk(c net.Conn) {
 	defer c.Close()
 	first := make([]byte, 64<<10)
@@ -55,6 +60,17 @@ func talk(c net.Conn) {
 	}
 	if bytes.HasPrefix(first[:n], []byte("GET /generate_204")) {
 		_, _ = io.WriteString(c, "HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+		return
+	}
+	var page int
+	if _, err := fmt.Sscanf(string(first[:min(n, 40)]), "GET /give/%d ", &page); err == nil {
+		fmt.Fprintf(c, "HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", page)
+		chunk := bytes.Repeat([]byte("through "), 4<<10)
+		for ; page > 0; page -= len(chunk) {
+			if _, err := c.Write(chunk[:min(page, len(chunk))]); err != nil {
+				return
+			}
+		}
 		return
 	}
 	if string(first[:n]) == "think" {
@@ -102,7 +118,7 @@ func tell(c net.Conn, key []byte) {
 }
 
 func listen(t testing.TB) net.Listener {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen("tcp", here+":0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +138,7 @@ func internet(t testing.TB) (sites, datagrams string) {
 			go talk(c)
 		}
 	}()
-	u, err := net.ListenPacket("udp", "127.0.0.1:0")
+	u, err := net.ListenPacket("udp", here+":0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +188,7 @@ func placeboServer(t testing.TB) string {
 			return (&net.Dialer{}).DialContext(ctx, network, map[string]string{"tcp": sites, "udp": datagrams}[network])
 		}}))
 	ln := listen(t)
-	packets := must[net.PacketConn](t)(net.ListenPacket("udp", "127.0.0.1:0"))
+	packets := must[net.PacketConn](t)(net.ListenPacket("udp", here+":0"))
 	go func() { _ = s.Serve(ln) }()
 	go func() { _ = s.ServeQUIC(packets) }()
 	t.Cleanup(func() { s.Close() })
@@ -186,7 +202,7 @@ const account = "8a9f7a4e-2d5c-4b11-9a55-0d7c1f0c2f11"
 func vlessServer(t testing.TB, isXHTTP bool) string {
 	sites, datagrams := internet(t)
 	site, _ := certificate(t, "example.org")
-	behind := must[net.Listener](t)(tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{site}, NextProtos: []string{"h2", "http/1.1"}, MinVersion: tls.VersionTLS13}))
+	behind := must[net.Listener](t)(tls.Listen("tcp", here+":0", &tls.Config{Certificates: []tls.Certificate{site}, NextProtos: []string{"h2", "http/1.1"}, MinVersion: tls.VersionTLS13}))
 	t.Cleanup(func() { behind.Close() })
 	go func() {
 		for {
@@ -216,7 +232,7 @@ func vlessServer(t testing.TB, isXHTTP bool) string {
 		q.Set("extra", `{"xmux":{"maxConnections":2,"hMaxRequestTimes":"600-900"}}`)
 	}
 	config := must[[]byte](t)(json.Marshal(object{"log": object{"loglevel": "none"},
-		"inbounds": []object{{"listen": "127.0.0.1", "port": address.Port, "protocol": "vless", "streamSettings": stream,
+		"inbounds": []object{{"listen": here, "port": address.Port, "protocol": "vless", "streamSettings": stream,
 			"settings": object{"decryption": "none", "clients": []object{{"id": account, "flow": q.Get("flow")}}}}},
 		"outbounds": []object{{"tag": "sites", "protocol": "freedom", "settings": object{"redirect": sites}}, {"tag": "datagrams", "protocol": "freedom", "settings": object{"redirect": datagrams}}},
 		"routing":   object{"rules": []object{{"network": "udp", "outboundTag": "datagrams"}}},
@@ -241,14 +257,14 @@ func amneziaServer(t testing.TB) string {
 	phonePrivate, phonePublic := pair()
 	shared, _ := pair()
 	hiding, _ := pair()
-	here := netip.MustParseAddr("10.9.0.1")
-	dev, inside, err := netstack.CreateNetTUN([]netip.Addr{here}, nil, 1280)
+	inner := netip.MustParseAddr("10.9.0.1")
+	dev, inside, err := netstack.CreateNetTUN([]netip.Addr{inner}, nil, 1280)
 	if err != nil {
 		t.Fatal(err)
 	}
 	d := device.NewDevice(dev, conn.NewDefaultBind(), device.NewLogger(device.LogLevelError, "server: "))
 	t.Cleanup(d.Close)
-	u := must[net.PacketConn](t)(net.ListenPacket("udp", "127.0.0.1:0"))
+	u := must[net.PacketConn](t)(net.ListenPacket("udp", here+":0"))
 	port := u.LocalAddr().(*net.UDPAddr).Port
 	u.Close()
 	if err := d.IpcSet(fmt.Sprintf("private_key=%s\nlisten_port=%d\ns1=20\ns2=20\ns3=20\ns4=20\nh1=1\nh2=2\nh3=3\nh4=4\nheader_protection_key=%s\nrandom_trailers=1\npublic_key=%s\npreshared_key=%s\nallowed_ip=10.9.0.2/32\n",
@@ -259,7 +275,7 @@ func amneziaServer(t testing.TB) string {
 		t.Fatal(err)
 	}
 	for _, p := range []uint16{80, 443, 7000} {
-		ln := must[*gonet.TCPListener](t)(inside.ListenTCPAddrPort(netip.AddrPortFrom(here, p)))
+		ln := must[*gonet.TCPListener](t)(inside.ListenTCPAddrPort(netip.AddrPortFrom(inner, p)))
 		go func() {
 			for {
 				c, err := ln.Accept()
@@ -271,7 +287,7 @@ func amneziaServer(t testing.TB) string {
 		}()
 	}
 	for _, p := range []uint16{53, 7000} {
-		u := must[*gonet.UDPConn](t)(inside.ListenUDPAddrPort(netip.AddrPortFrom(here, p)))
+		u := must[*gonet.UDPConn](t)(inside.ListenUDPAddrPort(netip.AddrPortFrom(inner, p)))
 		go func() {
 			b := make([]byte, 2000)
 			for {
@@ -281,10 +297,10 @@ func amneziaServer(t testing.TB) string {
 				}
 				out := b[:n]
 				var m dnsmessage.Message
-				if p == 53 && m.Unpack(out) == nil { // every name is here
+				if p == 53 && m.Unpack(out) == nil { // every name leads here
 					m.Response, m.Additionals = true, nil
 					m.Answers = []dnsmessage.Resource{{Header: dnsmessage.ResourceHeader{Name: m.Questions[0].Name, Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET, TTL: 60},
-						Body: &dnsmessage.AResource{A: here.As4()}}}
+						Body: &dnsmessage.AResource{A: inner.As4()}}}
 					out, _ = m.Pack()
 				}
 				_, _ = u.WriteTo(out, from)
@@ -315,10 +331,10 @@ RekeyAfterTime = 100-140
 [Peer]
 PublicKey = %s
 PresharedKey = %s
-Endpoint = 127.0.0.1:%d
+Endpoint = %s:%d
 AllowedIPs = 0.0.0.0/0, ::/0
 PersistentKeepalive = 20-30
-`, phonePrivate, hiding, serverPublic, shared, port)
+`, phonePrivate, hiding, serverPublic, shared, here, port)
 }
 
 // phone is a device whose whole traffic goes into the tunnel.

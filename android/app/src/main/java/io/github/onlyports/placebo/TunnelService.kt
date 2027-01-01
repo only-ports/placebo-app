@@ -14,16 +14,19 @@ import android.net.IpPrefix
 import android.net.Network
 import android.net.VpnService
 import android.os.Build
+import android.os.Process
 import android.service.quicksettings.TileService
 import android.util.Log
+import androidx.annotation.RequiresApi
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** Holds the tunnel of the device open. What goes through it is up to the core. */
 class TunnelService : VpnService() {
-    companion object {
+    companion object : Tunnel {
         private const val STOP = "stop"
         private const val REOPEN = "reopen"
         private const val CHANNEL = "state"
@@ -31,11 +34,11 @@ class TunnelService : VpnService() {
         private val local = listOf("10.0.0.0" to 8, "172.16.0.0" to 12, "192.168.0.0" to 16)
 
         private val current = MutableStateFlow(Status())
-        val status: StateFlow<Status> = current
+        override val status: StateFlow<Status> = current
 
         /** The system has not opened the tunnel, or another VPN has taken it. */
         private val lost = MutableStateFlow(false)
-        val isLost: StateFlow<Boolean> = lost
+        override val isLost: StateFlow<Boolean> = lost
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, TunnelService::class.java))
@@ -51,8 +54,8 @@ class TunnelService : VpnService() {
         }
 
         /** Counters do not wake anybody up, whoever shows them asks. */
-        fun refresh() {
-            if (isRunning) current.value = Core.state(-1, 0)
+        override fun refresh() {
+            if (isRunning) current.value = Engine.state(-1, 0)
         }
 
         @Volatile
@@ -102,26 +105,22 @@ class TunnelService : VpnService() {
     }
 
     private fun open(): Boolean {
-        val wanted = Core.tunnel()
+        val wanted = Engine.tunnel()
         val kept = Store.kept.value
         if (kept.servers.isEmpty()) return false
         try {
             val builder = Builder().setSession(getString(R.string.app_name)).setMtu(wanted.mtu).addDnsServer(wanted.dns)
-                .addRoute("0.0.0.0", 0).addRoute("::", 0).addDisallowedApplication(packageName)
+                .addRoute("0.0.0.0", 0).addRoute("::", 0)
                 .setConfigureIntent(open(MainActivity::class.java))
             for (address in wanted.addresses) builder.addAddress(address.substringBefore("/"), address.substringAfter("/").toInt())
-            for (app in kept.apps) {
-                try {
-                    builder.addDisallowedApplication(app)
-                } catch (_: PackageManager.NameNotFoundException) {
-                    // it was removed from the phone
-                }
-            }
+            val hasList = builder.choose(kept)
             if (Build.VERSION.SDK_INT >= 29) builder.setMetered(false)
             if (Build.VERSION.SDK_INT >= 33) {
                 for ((address, size) in local) builder.excludeRoute(IpPrefix(InetAddress.getByName(address), size))
             }
-            Core.start((builder.establish() ?: return false).detachFd())
+            val tunnel = builder.establish() ?: return false
+            Core.guard = if (hasList && Build.VERSION.SDK_INT >= 29) ::mayEnter else null
+            Core.start(tunnel.detachFd())
             return true
         } catch (e: RuntimeException) {
             Log.w("placebo", "the tunnel does not open", e)
@@ -129,11 +128,42 @@ class TunnelService : VpnService() {
         }
     }
 
+    /**
+     * An application that is kept out can still bind a socket to the interface of the tunnel, to find out the address of the server.
+     * The system tells the owners only of those connections that belong here.
+     */
+    @RequiresApi(29)
+    private fun mayEnter(protocol: Int, from: InetSocketAddress, to: InetSocketAddress): Boolean = try {
+        getSystemService(ConnectivityManager::class.java).getConnectionOwnerUid(protocol, from, to) != Process.INVALID_UID
+    } catch (e: RuntimeException) { // another VPN has just taken the place of this one
+        Log.w("placebo", "nobody knows whose connection it is", e)
+        false
+    }
+
+    /**
+     * Tells the system which applications go into the tunnel. The app itself never does, or it would go around in a circle.
+     * Returns whether there are others that do not.
+     */
+    private fun Builder.choose(kept: Kept): Boolean {
+        fun each(apps: Set<String>, add: (String) -> Unit) = apps.count {
+            try {
+                add(it)
+                true
+            } catch (_: PackageManager.NameNotFoundException) {
+                false // it was removed from the phone
+            }
+        }
+        // The system takes one of the two lists. An empty one of the first kind would mean everything, the app too.
+        if (kept.isOnlySome && each(kept.someApps - packageName) { addAllowedApplication(it) } > 0) return true
+        addDisallowedApplication(packageName)
+        return !kept.isOnlySome && each(kept.apps) { addDisallowedApplication(it) } > 0
+    }
+
     /** Shows every change of the status until the service stops. */
     private fun follow() = thread(name = "status") {
         var seen = -1
         while (isRunning) {
-            val now = Core.state(seen, 60_000)
+            val now = Engine.state(seen, 60_000)
             if (!isRunning) break
             if (now.version != seen && now.phase != Phase.Off) { // it is off for a moment while the tunnel opens anew
                 current.value = now
@@ -152,7 +182,7 @@ class TunnelService : VpnService() {
         val stop = PendingIntent.getService(this, 1, Intent(this, TunnelService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         val server = Store.kept.value.servers.find { it.id == now.server }?.title
         val notification = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.mark)
-            .setContentTitle(getString(textOf(now.phase))).setContentText(server)
+            .setContentTitle(getString(nameOf(now.phase))).setContentText(server)
             .setContentIntent(open(MainActivity::class.java)).setOngoing(true).setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, getString(R.string.disconnect), stop).build()).build()
         if (isRunning) {
@@ -188,4 +218,13 @@ class TunnelService : VpnService() {
         if (isRunning) shutdown()
         super.onDestroy()
     }
+}
+
+/** For the parts that the system draws. The pages take the same texts in their own way. */
+fun nameOf(phase: Phase): Int = when (phase) {
+    Phase.Off -> R.string.phase_off
+    Phase.Connecting -> R.string.phase_connecting
+    Phase.Connected -> R.string.phase_connected
+    Phase.Waiting -> R.string.phase_waiting
+    Phase.NoNetwork -> R.string.phase_no_network
 }

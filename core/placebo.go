@@ -25,7 +25,11 @@ func (c placeboConfig) path() Path { return Path{} }
 
 func (c placeboConfig) secret() []byte { return c.link.Key[:] }
 
-func (c placeboConfig) open() (way, error) { return placebo.NewClient(placebo.ClientFrom(c.link)) }
+func (c placeboConfig) open() (way, error) {
+	settings := placebo.ClientFrom(c.link)
+	settings.Dial = dialOutside
+	return placebo.NewClient(settings)
+}
 
 // pathsOf tells how traffic goes now, and how the network treats HTTP/3 when there is a choice.
 func pathsOf(l *live) ([]Path, placebo.QUICState) {

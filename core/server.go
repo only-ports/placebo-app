@@ -4,6 +4,7 @@ package core
 
 import (
 	"context"
+	"encoding/base64"
 	"net"
 	"strings"
 )
@@ -98,7 +99,17 @@ func Read(text string) ([]Found, error) {
 		}
 	}
 	if out == nil {
+		if inside, ok := unwrap(text); ok {
+			return Read(inside)
+		}
 		return nil, first
 	}
 	return out, nil
+}
+
+// unwrap opens a list of links that is written in base64, as most panels give it.
+func unwrap(text string) (string, bool) {
+	s := strings.NewReplacer("-", "+", "_", "/", "=", "").Replace(strings.Join(strings.Fields(text), ""))
+	data, err := base64.RawStdEncoding.DecodeString(s)
+	return string(data), err == nil && strings.Contains(string(data), "://")
 }

@@ -20,7 +20,8 @@ type Settings struct {
 	Servers []Server `json:"servers"` // the first ones are tried first
 	Chosen  string   `json:"chosen"`  // id of a server
 	GoesOn  bool     `json:"goesOn"`  // to another server when the chosen one does not work
-	Direct  []string `json:"direct"`  // sites that go past the servers
+	Sites   []string `json:"sites"`   // that go past the servers
+	IsOnly  bool     `json:"only"`    // the other way around: only these sites go through the servers
 }
 
 // Phase is what the engine is doing.
@@ -104,17 +105,17 @@ type Engine struct {
 func NewEngine(tell func()) *Engine {
 	e := &Engine{times: usualTimes, tell: tell, isOnline: true, ready: make(chan struct{}), kick: make(chan struct{}, 1),
 		failed: map[string]time.Time{}, status: Status{Phase: Off}}
-	e.tunnel = newTunnel(e.server, nil)
+	e.tunnel = newTunnel(e.server)
 	return e
 }
 
 // Set changes the settings, also while the engine works.
 func (e *Engine) Set(s Settings) error {
-	direct, err := newSiteSet(s.Direct)
+	sites, err := newSiteSet(s.Sites)
 	if err != nil {
 		return err
 	}
-	e.tunnel.setDirect(direct)
+	e.tunnel.choose(sites, s.IsOnly)
 	e.mu.Lock()
 	if s.Chosen != e.settings.Chosen {
 		clear(e.failed) // whoever chooses a server wants to see it tried
@@ -129,6 +130,11 @@ func (e *Engine) Set(s Settings) error {
 	e.hurry()
 	return nil
 }
+
+// SetGuard sets a function that tells whether the application behind a new connection may use the tunnel, nil lets
+// everything in. An application that the system keeps out can still bind a socket to the interface of the tunnel, and
+// would see the address of the server from there.
+func (e *Engine) SetGuard(mayEnter func(c Conversation) bool) { e.tunnel.guard.Store(&mayEnter) }
 
 func (e *Engine) hurry() {
 	select {

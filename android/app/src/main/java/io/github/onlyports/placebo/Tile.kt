@@ -14,7 +14,7 @@ class Tile : TileService() {
         val phase = TunnelService.status.value.phase
         qsTile?.apply {
             state = if (phase == Phase.Off) Shown.STATE_INACTIVE else Shown.STATE_ACTIVE
-            if (Build.VERSION.SDK_INT >= 29) subtitle = getString(textOf(phase))
+            if (Build.VERSION.SDK_INT >= 29) subtitle = getString(nameOf(phase))
             updateTile()
         }
     }
