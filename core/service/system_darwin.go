@@ -23,6 +23,9 @@ type computer struct {
 	// resolv is a file that the system writes for old programs. To us it tells cheaply who answers DNS now.
 	resolv string
 	again  time.Time // when everything was looked at
+	// main and scoped are default routes, as routes has seen them the last time.
+	main   []route
+	scoped []scopedRoute
 }
 
 func newComputer() *computer {
@@ -31,7 +34,7 @@ func newComputer() *computer {
 
 func (c *computer) mayTunnel() bool { return os.Geteuid() == 0 }
 
-// routes reads the table of the kernel. Besides the usual default route there is one for each interface that is only
+// routes reads the table of the kernel. Besides the usual default route there may be one for each interface that is only
 // for sockets tied to it, these do not count.
 func (c *computer) routes() (out []route, err error) {
 	data, err := route_.FetchRIB(syscall.AF_UNSPEC, route_.RIBTypeRoute, 0)
@@ -42,9 +45,10 @@ func (c *computer) routes() (out []route, err error) {
 	if err != nil {
 		return nil, err
 	}
+	c.scoped = nil
 	for _, m := range messages {
 		r, ok := m.(*route_.RouteMessage)
-		if !ok || r.Flags&unix.RTF_UP == 0 || r.Flags&(unix.RTF_IFSCOPE|unix.RTF_REJECT|unix.RTF_BLACKHOLE) != 0 || len(r.Addrs) <= unix.RTAX_NETMASK {
+		if !ok || r.Flags&unix.RTF_UP == 0 || r.Flags&(unix.RTF_REJECT|unix.RTF_BLACKHOLE) != 0 || len(r.Addrs) <= unix.RTAX_NETMASK {
 			continue
 		}
 		one := route{Index: r.Index}
@@ -74,12 +78,17 @@ func (c *computer) routes() (out []route, err error) {
 			continue
 		}
 		one.Name = link.Name
+		if r.Flags&unix.RTF_IFSCOPE != 0 {
+			c.scoped = append(c.scoped, scopedRoute{one.Name, one.Gateway, one.Is6})
+			continue
+		}
 		out = append(out, one)
 	}
+	c.main = out
 	return out, nil
 }
 
-// tie leads a socket to an interface, the kernel then takes the default route of that one.
+// tie leads a socket to an interface, the kernel then takes the default route of that one, see lead.
 func tie(fd uintptr, to exit, is6 bool) error {
 	if is6 {
 		return unix.SetsockoptInt(int(fd), unix.IPPROTO_IPV6, unix.IPV6_BOUND_IF, to.Index)
@@ -102,7 +111,63 @@ func (c *computer) open() (tun.Device, int, error) {
 	return nil, 0, err
 }
 
-func (c *computer) setUp() error {
+// lead gives a default route to sockets that are tied to the real interface. The usual one is not enough: as soon as
+// there are more exact routes into the tunnel, such a socket finds no way at all. The system makes these routes itself,
+// but only for the interfaces that it does not use at the moment.
+func (c *computer) lead(p place) error {
+	err := c.leadKind(p.Four, false)
+	if err6 := c.leadKind(p.Six, true); p.Four.Index == 0 {
+		err = err6
+	}
+	return err
+}
+
+func (c *computer) leadKind(to exit, is6 bool) error {
+	want := scopedRoute{to.Name, to.Gateway, is6}
+	if to.Index == 0 || slices.Contains(c.scoped, want) {
+		return nil
+	}
+	isOld := func(r scopedRoute) bool { return r.Name == want.Name && r.Is6 == is6 }
+	for _, r := range c.r.Scoped {
+		if isOld(r) { // the same network card with another router
+			_ = r.change("delete")
+		}
+	}
+	c.r.Scoped = append(slices.DeleteFunc(c.r.Scoped, isOld), want)
+	if err := c.r.save(); err != nil {
+		return err
+	}
+	if err := want.change("add"); err != nil {
+		return err
+	}
+	c.scoped = append(c.scoped, want)
+	return nil
+}
+
+func (r scopedRoute) change(how string) error {
+	args := []string{"-n", how, "-inet", "default"}
+	if r.Is6 {
+		args[2] = "-inet6"
+	}
+	switch ip, err := netip.ParseAddr(r.Gateway); {
+	case err != nil:
+		args = append(args, "-interface", r.Name)
+	case ip.IsLinkLocalUnicast() && ip.Is6():
+		args = append(args, ip.WithZone(r.Name).String())
+	default:
+		args = append(args, r.Gateway)
+	}
+	said, err := run("", "/sbin/route", append(args, "-ifscope", r.Name)...)
+	if err != nil && !strings.Contains(said, "File exists") && !strings.Contains(said, "not in table") {
+		return fmt.Errorf("default route of %s: %w", r.Name, err)
+	}
+	return nil
+}
+
+func (c *computer) setUp(p place) error {
+	if err := c.lead(p); err != nil { // before the routes, so that no connection of ours is lost between them
+		return err
+	}
 	for _, a := range wanted.addresses {
 		args := []string{c.name, "inet6", a.String(), "alias"}
 		if a.Addr().Is4() { // an interface between two: the other one is our DNS
@@ -139,6 +204,9 @@ func (c *computer) setUp() error {
 const networkSetup, scutil = "/usr/sbin/networksetup", "/usr/sbin/scutil"
 
 func (c *computer) keep(p place, hasMoved bool) error {
+	if err := c.lead(p); err != nil {
+		return err
+	}
 	if !hasMoved {
 		text, err := os.ReadFile(c.resolv)
 		isFine := err != nil || slices.Contains(oldFile{Text: string(text)}.servers(), wanted.dns.String())
@@ -237,6 +305,29 @@ func (c *computer) putBack() error {
 	if err := c.r.load(); err != nil {
 		return err
 	}
+	return errors.Join(c.putBackRoutes(), c.putBackServers())
+}
+
+func (c *computer) putBackRoutes() error {
+	if len(c.r.Scoped) == 0 {
+		return nil
+	}
+	if _, err := c.routes(); err != nil {
+		return err
+	}
+	for _, r := range c.r.Scoped {
+		// An interface that is not the main one any more keeps it, the system wants to have one there.
+		if slices.ContainsFunc(c.main, func(m route) bool { return m.Name == r.Name && m.Is6 == r.Is6 }) {
+			if err := r.change("delete"); err != nil {
+				return err
+			}
+		}
+	}
+	c.r.Scoped = nil
+	return c.r.save()
+}
+
+func (c *computer) putBackServers() error {
 	if len(c.r.Services) == 0 {
 		return nil
 	}

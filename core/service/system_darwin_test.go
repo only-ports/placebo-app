@@ -148,3 +148,46 @@ func TestServices(t *testing.T) {
 		t.Error("another VPN holds the DNS, and nobody says so")
 	}
 }
+
+func TestLeadsPastTheTunnel(t *testing.T) {
+	old := run
+	defer func() { run = old }()
+	var said []string
+	run = func(_, name string, args ...string) (string, error) {
+		said = append(said, strings.Join(args, " "))
+		return "", nil
+	}
+	c := &computer{r: record{path: filepath.Join(t.TempDir(), "changes.json")}}
+	has := func(what string, want ...string) {
+		t.Helper()
+		if !slices.Equal(said, want) {
+			t.Errorf("%s: %q", what, said)
+		}
+		said = nil
+	}
+	p := place{Four: exit{Index: 5, Name: "en7", Gateway: "192.168.1.1"}, Six: exit{Index: 5, Name: "en7", Gateway: "fe80::1"}}
+	for range 2 {
+		if err := c.lead(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	has("new", "-n add -inet default 192.168.1.1 -ifscope en7", "-n add -inet6 default fe80::1%en7 -ifscope en7")
+	p.Four.Gateway = "192.168.1.254"
+	_ = c.lead(p)
+	has("another router", "-n delete -inet default 192.168.1.1 -ifscope en7", "-n add -inet default 192.168.1.254 -ifscope en7")
+	_ = c.lead(place{Four: exit{Index: 9, Name: "ppp0"}})
+	has("no router", "-n add -inet default -interface ppp0 -ifscope ppp0")
+	c.scoped = []scopedRoute{{"en8", "10.0.0.1", false}}
+	_ = c.lead(place{Four: exit{Index: 8, Name: "en8", Gateway: "10.0.0.1"}})
+	has("the system has one")
+	if got := c.r.Scoped; len(got) != 3 || slices.ContainsFunc(got, func(r scopedRoute) bool { return r.Name == "en8" }) {
+		t.Error(got)
+	}
+	if err := (&computer{r: record{path: c.r.path}}).putBack(); err != nil { // none of them is the main one of this computer
+		t.Fatal(err)
+	}
+	has("after a move")
+	if _, err := os.Stat(c.r.path); err == nil {
+		t.Error("the file with the changes is left")
+	}
+}

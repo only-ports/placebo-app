@@ -23,6 +23,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -561,4 +562,26 @@ func (g *gap) datagrams(t testing.TB, to string) string {
 		}
 	}()
 	return in.LocalAddr().String()
+}
+
+// serveAll starts a server of every protocol and writes the links into the folder.
+func serveAll(t testing.TB, folder, name string) {
+	for kind, server := range map[string]func(testing.TB) string{"placebo": placeboServer, "amneziawg": amneziaServer,
+		"vless": func(t testing.TB) string { return vlessServer(t, false) }, "xhttp": func(t testing.TB) string { return vlessServer(t, true) }} {
+		if err := os.WriteFile(filepath.Join(folder, kind), []byte(strings.ReplaceAll(server(t), here, name)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestServeComputer is the other side of service/try_computer_test.go: servers of every protocol at the same computer.
+// They have their sites themselves, so nothing of theirs comes back into the tunnel.
+func TestServeComputer(t *testing.T) {
+	folder := os.Getenv("PLACEBO_SERVE")
+	if folder == "" {
+		t.Skip("only for service/try_computer_test.go")
+	}
+	serveAll(t, folder, here)
+	_ = os.WriteFile(filepath.Join(folder, "ready"), nil, 0o644)
+	select {}
 }

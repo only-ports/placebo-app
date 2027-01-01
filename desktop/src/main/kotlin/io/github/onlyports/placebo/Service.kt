@@ -39,8 +39,10 @@ class SocketCore(private val socket: FilePath) : CoreApi {
         while (question.hasRemaining()) c.write(question)
         val answer = ByteArrayOutputStream()
         val piece = ByteBuffer.allocate(64 * 1024)
+        // The answer is one line. Windows sometimes never tells that the connection was closed after it.
         while (c.read(piece) >= 0) {
             answer.write(piece.array(), 0, piece.position())
+            if (piece.position() > 0 && piece.get(piece.position() - 1) == '\n'.code.toByte()) break
             piece.clear()
         }
         if (answer.size() == 0) throw IOException("the service has closed the connection")

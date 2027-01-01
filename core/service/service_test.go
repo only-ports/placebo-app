@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -35,6 +36,9 @@ func TestMain(m *testing.M) {
 	patience, pace = 300*time.Millisecond, 10*time.Millisecond
 	os.Exit(m.Run())
 }
+
+// hasModes tells that the system has the rights of Unix for files. Windows has lists, see setRights.
+const hasModes = runtime.GOOS != "windows"
 
 // toy is a computer without a network card.
 type toy struct {
@@ -78,7 +82,7 @@ func (c *toy) open() (tun.Device, int, error) {
 	c.mu.Unlock()
 	return d, 9, nil
 }
-func (c *toy) setUp() error { return c.do("setUp") }
+func (c *toy) setUp(place) error { return c.do("setUp") }
 func (c *toy) keep(_ place, hasMoved bool) error {
 	if !hasMoved {
 		return nil
@@ -146,8 +150,8 @@ func send(t *testing.T, socket, line string) string {
 	if _, err := io.WriteString(c, line); err != nil {
 		t.Fatal(err)
 	}
-	out, err := io.ReadAll(c)
-	if err != nil {
+	var out json.RawMessage // not until the end of the connection, see channel.go
+	if err := json.NewDecoder(c).Decode(&out); err != nil {
 		t.Fatal(err)
 	}
 	return string(out)
@@ -345,10 +349,10 @@ func TestHelper(t *testing.T) {
 	if got := send(t, socket, `{"method":"start"}`+"\n"); got != `{"problem":{"code":"no-rights"}}` {
 		t.Error(got)
 	}
-	if s, err := os.Stat(socket); err != nil || s.Mode().Perm()&0o077 != 0 {
+	if s, err := os.Stat(socket); err != nil || hasModes && s.Mode().Perm()&0o077 != 0 {
 		t.Error(s.Mode(), err)
 	}
-	if s, err := os.Stat(filepath.Dir(socket)); err != nil || s.Mode().Perm() != 0o700 {
+	if s, err := os.Stat(filepath.Dir(socket)); err != nil || hasModes && s.Mode().Perm() != 0o700 {
 		t.Error(s.Mode(), err)
 	}
 	if _, err := listen(socket, false); err == nil {
@@ -380,6 +384,9 @@ func TestSocketPlace(t *testing.T) {
 	_ = os.Mkdir(open, 0o777)
 	_ = os.Chmod(open, 0o777)
 	for _, isShared := range []bool{false, true} {
+		if !hasModes {
+			break // the folder of the tests is only for their user there
+		}
 		if ln, err := listen(filepath.Join(open, "s"), isShared); err == nil {
 			ln.Close()
 			t.Error("a socket where anybody can replace it")
@@ -408,7 +415,7 @@ func TestCommands(t *testing.T) {
 			t.Error(args, err)
 		}
 	}
-	if os.Geteuid() != 0 {
+	if !newComputer().mayTunnel() {
 		for _, c := range []string{"install", "uninstall"} {
 			if err := command([]string{c}); err == nil || strings.Contains(err.Error(), "\n") {
 				t.Error(c, err)
@@ -655,7 +662,7 @@ func TestRecord(t *testing.T) {
 	if err := r.save(); err != nil {
 		t.Fatal(err)
 	}
-	if s, _ := os.Stat(r.path); s.Mode().Perm() != 0o600 {
+	if s, _ := os.Stat(r.path); hasModes && s.Mode().Perm() != 0o600 {
 		t.Error(s.Mode())
 	}
 	again := &record{path: r.path}
@@ -677,7 +684,7 @@ func TestInstalledCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(to)
-	if s, _ := os.Stat(to); string(b) != "new" || s.Mode().Perm() != 0o755 {
+	if s, _ := os.Stat(to); string(b) != "new" || hasModes && s.Mode().Perm() != 0o755 {
 		t.Error(string(b), s.Mode())
 	}
 	socket := serveAt(t, newTunnel(core.NewRemote(), &toy{}, true))

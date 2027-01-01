@@ -26,7 +26,7 @@ type system interface {
 	// open makes the interface.
 	open() (device tun.Device, index int, err error)
 	// setUp gives it addresses and routes. The system forgets both when the interface is closed.
-	setUp() error
+	setUp(p place) error
 	// keep leads DNS to us and does everything else that outlives the interface. It is called again every second and
 	// does nothing when all is well: other programs write there too. After a move it looks at everything.
 	keep(p place, hasMoved bool) error
@@ -107,7 +107,7 @@ func (t *tunnel) open() error {
 		return err
 	}
 	broken := t.remote.Start(newPackets(device))
-	if err := t.system.setUp(); err != nil {
+	if err := t.system.setUp(now); err != nil {
 		return err
 	}
 	if err := t.system.keep(now, true); err != nil {

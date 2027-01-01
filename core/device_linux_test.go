@@ -98,13 +98,7 @@ func TestServeWorld(t *testing.T) {
 	if folder == "" {
 		t.Skip("only for service/try.sh")
 	}
-	for name, server := range map[string]func(testing.TB) string{"placebo": placeboServer, "amneziawg": amneziaServer,
-		"vless": func(t testing.TB) string { return vlessServer(t, false) }, "xhttp": func(t testing.TB) string { return vlessServer(t, true) }} {
-		link := strings.ReplaceAll(server(t), here, "server.example.com")
-		if err := os.WriteFile(folder+"/"+name, []byte(link), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	serveAll(t, folder, "server.example.com")
 	site := must[net.Listener](t)(net.Listen("tcp", here+":80"))
 	go func() {
 		_ = http.Serve(site, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "past ", r.RemoteAddr) }))

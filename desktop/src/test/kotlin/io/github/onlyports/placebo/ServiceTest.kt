@@ -2,12 +2,14 @@ package io.github.onlyports.placebo
 
 import java.io.File
 import java.nio.file.Files
-import kotlin.test.Test
+import java.util.concurrent.ConcurrentLinkedQueue
+import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Test
 
 /** The real program with the core, as the window starts it for itself. It was built by build-service.sh. */
 class ServiceTest {
@@ -46,6 +48,25 @@ class ServiceTest {
         assertEquals(Phase.Off, Engine.state(-1, 0).phase)
         assertEquals("no-rights", assertFailsWith<Refusal> { Engine.start() }.problem.code)
         assertTrue(Engine.events().isEmpty())
+    }
+
+    /** Windows sometimes never tells that a connection was closed. The window must not wait for that. */
+    @Test(timeout = 60_000)
+    fun everyQuestionHasAnAnswer() {
+        assumeTrue("run build-service.sh first", File(program).exists())
+        Engine.core = Service.own()
+        val failures = ConcurrentLinkedQueue<Throwable>()
+        val askers = List(4) {
+            thread {
+                try {
+                    repeat(1000) { Engine.about() }
+                } catch (e: Throwable) {
+                    failures += e
+                }
+            }
+        }
+        askers.forEach { it.join() }
+        assertEquals(emptyList(), failures.toList())
     }
 
     @Test

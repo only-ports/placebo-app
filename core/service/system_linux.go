@@ -94,7 +94,7 @@ func (c *computer) open() (tun.Device, int, error) {
 	return d, i.Index, nil
 }
 
-func (c *computer) setUp() error {
+func (c *computer) setUp(place) error {
 	link, err := netlink.LinkByName(interfaceName)
 	if err != nil {
 		return err

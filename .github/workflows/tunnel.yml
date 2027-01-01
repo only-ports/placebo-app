@@ -1,0 +1,110 @@
+# The tunnel is for the whole computer, so nobody can try it where somebody works. Here it is tried on a real Windows and a
+# real macOS that are thrown away afterwards: every protocol, a crash, the installation, a network that goes and comes
+# back. For Linux there is core/service/try.sh.
+name: Tunnel
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tunnel:
+    name: Tunnel on ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-latest, macos-latest, macos-26-intel, macos-15-intel]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: placebo-app
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: only-ports/placebo
+          path: placebo
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: placebo-app/core/go.mod
+          cache-dependency-path: placebo-app/core/go.sum
+
+      - name: Build
+        id: build
+        working-directory: placebo-app/core
+        env:
+          CGO_ENABLED: 0
+        run: |
+          mkdir "$RUNNER_TEMP/try"
+          end=$(go env GOEXE)
+          go build -trimpath -ldflags "-X main.version=try" -o "$RUNNER_TEMP/try/placebo-service$end" ./service
+          go test -c -o "$RUNNER_TEMP/try/servers.test$end" .
+          go test -c -o "$RUNNER_TEMP/try/service.test$end" ./service
+
+      # The only driver for a tunnel that Windows takes: signed, and given away only as this file.
+      - name: Wintun
+        if: runner.os == 'Windows'
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSf --retry 3 -o wintun.zip https://www.wintun.net/builds/wintun-0.14.1.zip
+          echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51 *wintun.zip" | sha256sum -c
+          "$SYSTEMROOT/System32/tar.exe" -xf wintun.zip wintun/bin/amd64/wintun.dll
+          cp wintun/bin/amd64/wintun.dll try
+
+      - name: Every protocol, a crash, the installation
+        timeout-minutes: 12
+        run: placebo-app/core/service/try-computer.sh "$RUNNER_TEMP/try" 'TestTry[A-Y]'
+      - name: The network goes and comes back
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 5
+        run: placebo-app/core/service/try-computer.sh "$RUNNER_TEMP/try" TestTryZ
+
+      - name: Tests without a tunnel
+        if: ${{ !cancelled() }}
+        working-directory: placebo-app/core
+        run: go test . ./service
+
+  window:
+    name: Window on ${{ matrix.system }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows-latest, macos-26-intel]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: placebo-app
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: only-ports/placebo
+          path: placebo
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: placebo-app/core/go.mod
+          cache-dependency-path: placebo-app/core/go.sum
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: The window talks to the service
+        working-directory: placebo-app
+        run: |
+          ./desktop/build-service.sh
+          ./gradlew --no-daemon :shared:desktopTest :desktop:test

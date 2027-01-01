@@ -101,6 +101,9 @@ The race detector works too, without VLESS and AmneziaWG.
 This draws every page without a phone and without a window, in both themes and with large letters. Look at the pictures in
 `android/app/build/screens` and `desktop/build/screens`.
 
+The tunnel of a computer changes its whole network. On Linux `core/service/try.sh` tries it in containers. For Windows and macOS
+GitHub does that after every push, on machines that are thrown away afterwards.
+
 ## Where things are
 
 | | |

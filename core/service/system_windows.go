@@ -93,7 +93,7 @@ func (c *computer) open() (tun.Device, int, error) {
 	return d, int(link.InterfaceIndex), nil
 }
 
-func (c *computer) setUp() error {
+func (c *computer) setUp(place) error {
 	for _, kind := range []struct {
 		family winipcfg.AddressFamily
 		is6    bool
@@ -130,17 +130,23 @@ func (c *computer) setUpFamily(family winipcfg.AddressFamily, is6 bool, next net
 	if err := settings.Set(); err != nil {
 		return fmt.Errorf("interface: %w", err)
 	}
-	if err := c.luid.SetIPAddressesForFamily(family, wanted.addresses); err != nil {
-		return fmt.Errorf("address: %w", err)
-	}
-	var routes []*winipcfg.RouteData
-	for _, p := range without(everything, local) {
-		if p.Addr().Is6() == is6 {
-			routes = append(routes, &winipcfg.RouteData{Destination: p, NextHop: next})
+	// The interface is new, so there is nothing of others to remove first. Windows makes routes of its own for every
+	// address a moment later, and removing them at that time fails.
+	for _, a := range wanted.addresses {
+		if a.Addr().Is6() != is6 {
+			continue
+		}
+		if err := c.luid.AddIPAddress(a); err != nil {
+			return fmt.Errorf("address %s: %w", a, err)
 		}
 	}
-	if err := c.luid.SetRoutesForFamily(family, routes); err != nil {
-		return fmt.Errorf("routes: %w", err)
+	for _, p := range without(everything, local) {
+		if p.Addr().Is6() != is6 {
+			continue
+		}
+		if err := c.luid.AddRoute(p, next, 0); err != nil && !errors.Is(err, windows.ERROR_OBJECT_ALREADY_EXISTS) {
+			return fmt.Errorf("route %s: %w", p, err)
+		}
 	}
 	return nil
 }
@@ -246,7 +252,12 @@ func setRights(path, rights string) error {
 	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, what, owner, nil, list, nil)
 }
 
+const longestPath = 107 // of a socket
+
 func listen(path string, isShared bool) (net.Listener, error) {
+	if len(path) > longestPath {
+		return nil, fmt.Errorf("the path of the socket is longer than %d bytes", longestPath)
+	}
 	folder := filepath.Dir(path)
 	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return nil, err

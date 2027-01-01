@@ -12,8 +12,9 @@ import (
 	"github.com/only-ports/placebo-app/core"
 )
 
-// A window asks one question over each connection: a line {"method":"...","args":{...}}. The answer is one JSON
-// document, then the connection is closed. An error is {"problem":{"code":"...","values":{...}}}.
+// A window asks one question over each connection: a line {"method":"...","args":{...}}. The answer is a line with one
+// JSON document, then the connection is closed. An error is {"problem":{"code":"...","values":{...}}}. A window has to
+// stop reading at the end of the line: Windows sometimes never tells the other side that a connection was closed.
 
 const (
 	largestQuestion = 8 << 20 // a file with settings goes through here
@@ -82,7 +83,7 @@ func (c *channel) talk(client net.Conn) {
 		answer = c.answer(line)
 	}
 	_ = client.SetDeadline(time.Now().Add(patience))
-	if _, err := client.Write(answer); err != nil || !isTooLong {
+	if _, err := client.Write(append(answer, '\n')); err != nil || !isTooLong {
 		return
 	}
 	// It reads the answer only after it has sent everything, and closing before that would take the answer away.

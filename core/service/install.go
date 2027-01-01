@@ -64,12 +64,8 @@ func askVersion(socket string) (string, error) {
 	if _, err := io.WriteString(c, `{"method":"about"}`+"\n"); err != nil {
 		return "", err
 	}
-	data, err := io.ReadAll(c)
-	if err != nil {
-		return "", err
-	}
 	var about struct{ Version string }
-	if err := json.Unmarshal(data, &about); err != nil || about.Version == "" {
+	if err := json.NewDecoder(c).Decode(&about); err != nil || about.Version == "" {
 		return "", errors.New("the socket belongs to another program")
 	}
 	return about.Version, nil

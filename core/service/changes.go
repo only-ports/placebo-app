@@ -22,12 +22,21 @@ type changes struct {
 	ReversePath map[string]string `json:"reversePath,omitempty"`
 	// Services has the DNS servers of each network service of macOS that were set by hand, often none.
 	Services map[string][]string `json:"services,omitempty"`
+	// Scoped has the routes of macOS that lead our own connections past the tunnel.
+	Scoped []scopedRoute `json:"scoped,omitempty"`
 	// Rule tells that Windows has our rule for DNS.
 	Rule bool `json:"rule,omitempty"`
 }
 
 func (c changes) isEmpty() bool {
-	return c.Resolv == nil && len(c.ReversePath) == 0 && len(c.Services) == 0 && !c.Rule
+	return c.Resolv == nil && len(c.ReversePath) == 0 && len(c.Services) == 0 && len(c.Scoped) == 0 && !c.Rule
+}
+
+// scopedRoute is a default route only for the sockets that are tied to the interface.
+type scopedRoute struct {
+	Name    string `json:"name"`
+	Gateway string `json:"gateway"`
+	Is6     bool   `json:"is6,omitempty"`
 }
 
 // record is the file with the changes.
